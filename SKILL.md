@@ -13,7 +13,7 @@ Sử dụng skill này bất cứ khi nào người dùng yêu cầu thao tác v
 
 ---
 
-## 🛡️ 1. Năm Nguyên Tắc Bất Di Bất Dịch (Core Guardrails)
+## 🛡️ 1. Bảy Nguyên Tắc Bất Di Bất Dịch (Core Guardrails)
 
 ### Nguyên tắc 1: Thấu Hiểu Toàn Bộ Context Trước Khi Phỏng Vấn & Gợi Ý Thông Minh (Context-First Interview)
 - **Đọc kỹ & bóc tách 100% dữ liệu đầu vào trước:** Trước khi đặt bất kỳ câu hỏi nào, AI **BẮT BUỘC** phải phân tích toàn bộ đoạn tin nhắn, ghi chú, bảng giá, hình ảnh, hoặc link Google Maps/Drive mà người dùng đã gửi để trích xuất tối đa các thông tin đã có (tên chỗ nghỉ, loại hình villa/homestay, số phòng, sức chứa, tiện ích đã nhắc tới, vị trí, giá bán...).
@@ -91,6 +91,30 @@ Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người d�
   - **AI BẮT BUỘC tự sinh trọn bộ 3 trường SEO** (`seo_title`, `seo_description` $\le 160$ ký tự, `seo_keywords`) bám sát từ khóa địa phương + loại hình + tên chỗ nghỉ.
 - **Mô tả ngắn của từng Hạng phòng & Nguyên căn (`content` của `ohdidi_room_save` / `ohdidi_whole_save`):**
   - Dựa trực tiếp vào cơ cấu giường, diện tích, tầm nhìn và tiện nghi mà người dùng đã chọn cho phòng đó để viết đoạn mô tả súc tích, giàu thông tin (Lưu ý kỹ thuật: cột `content` của bảng `hosting_room` và `hosting_whole` trong DB có giới hạn `VARCHAR(255)`, vì vậy phần mô tả chi tiết từng phòng phải được đưa vào bài viết 300 dòng của `hosting.content`, còn trường `content` trong `room_save`/`whole_save` tóm tắt gọn dưới 250 ký tự).
+
+### Nguyên tắc 6: Bảng Tổng Kết Cơ Cấu Phòng & Chốt Chặn Khớp Số Lượng Tuyệt Đối (Room Breakdown Confirmation Gate)
+- **Tình huống kích hoạt:** Khi người dùng cung cấp thông tin chỗ nghỉ có nhiều phòng hoặc chia thành nhiều phân hạng (đơn, đôi, triple, gia đình, view vườn, ban công...).
+- **Quy tắc bắt buộc:**
+  1. **Tuyệt đối KHÔNG tự ý tính nhẩm và gọi tool `ohdidi_room_save` ngay.**
+  2. **BẮT BUỘC lập một Bảng Tổng Kết (Markdown Table)** trình bày rõ ràng:
+     | STT | Tên Hạng Phòng | Phân loại (`room_type_id`) | Số lượng phòng (`quantity`) | Sức chứa tối đa (`maximum`) | Giá niêm yết (`price`) | Cơ cấu Giường (`beds`) |
+     |:---:|:---|:---|:---:|:---:|:---:|:---|
+     | 1 | Phòng đơn 1 giường lớn (Ban công lớn) | Phòng đơn (`9`) | 4 | 2 khách | 500.000đ | 1x Giường King (`7`) |
+     | ... | ... | ... | ... | ... | ... | ... |
+     | **TỔNG** | **Cơ cấu toàn bộ Chỗ nghỉ** | | **30 phòng** | **50 khách** | | |
+  3. **Dừng lại hỏi xác nhận nhanh:** *"Tổng số lượng phòng đã khớp chính xác 30 phòng như thông tin bạn cung cấp chưa để mình tiến hành lưu vào hệ thống?"*. Sau khi người dùng xác nhận hoặc chỉnh sửa số lượng, AI mới tiến hành chạy vòng lặp tạo phòng.
+
+### Nguyên tắc 7: Nghiêm Cấm Tự Ý Đọc Mã Nguồn (Code Inspection Ban) & Minh Bạch Cơ Chế Giá
+- 🚫 **TUYỆT ĐỐI CẤM TỰ Ý ĐỌC SOURCE CODE BACKEND (`apps/app/...`):**
+  - Khi đang thao tác nghiệp vụ qua MCP (tạo host, dựng chỗ nghỉ, tạo phòng, chỉnh giá cuối tuần, kiểm tra trạng thái...), AI **KHÔNG ĐƯỢC PHÉP** chạy các lệnh shell như `grep`, `cat`, `head`, `read_file` để soi mã nguồn PHP backend.
+  - Người dùng là Host/Quản trị viên đang làm việc ở tầng nghiệp vụ; việc tự ý đọc code gây mất thời gian và tạo cảm giác thiếu chuyên nghiệp.
+  - **Ngoại lệ duy nhất:** Chỉ được đọc mã nguồn khi tool MCP gặp lỗi sập hệ thống (HTTP 500 / Exception nghiêm trọng) hoặc khi người dùng có chỉ định rõ ràng yêu cầu sửa code logic backend.
+- 💡 **Minh Bạch Cơ Chế Giá & Phụ Thu:**
+  - Khi cấu hình hoặc kiểm tra giá phòng, AI phải giải thích rõ ràng từng cấu phần giá:
+    - **Giá gốc ngày thường (`price`):** Áp dụng cho các đêm từ Thứ Hai đến Thứ Năm.
+    - **Biểu giá cuối tuần (`weekend_prices`):** Áp dụng riêng cho Thứ Sáu, Thứ Bảy, Chủ Nhật (thường tăng theo tỷ lệ % hoặc mức cố định).
+    - **Phụ thu ngày lễ & Chính sách hoàn hủy:** Ghi rõ trong mục nội quy hoặc bài viết mô tả.
+  - Khi hiển thị giá trên website khách xem (Frontend), hệ thống Ohdidi tự động tính toán dựa trên ngày khách chọn lưu trú và chính sách thuế phí. AI cần chủ động giải thích rõ ràng công thức này nếu người dùng thắc mắc về con số hiển thị.
 
 ---
 
