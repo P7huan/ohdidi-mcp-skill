@@ -1,11 +1,11 @@
 ---
 name: ohdidi-mcp
-description: Cẩm nang điều phối toàn diện 22 công cụ Ohdidi MCP (Host, Hosting, Room, Whole, Location GPS, WebP Image Optimizer, Calendar & Pricing). Bắt buộc kích hoạt khi tạo mới, cập nhật, tra cứu hoặc quản trị dữ liệu trên hệ thống Ohdidi qua MCP.
+description: Cẩm nang điều phối toàn diện 23 công cụ Ohdidi MCP (Host, Hosting, Room, Whole, Location GPS, WebP Image Optimizer, Calendar & Pricing, iCal OTA Sync). Bắt buộc kích hoạt khi tạo mới, cập nhật, tra cứu hoặc quản trị dữ liệu trên hệ thống Ohdidi qua MCP.
 ---
 
-# Ohdidi MCP — Quy Chuẩn Vận Hành & Chuẩn Hóa Dữ Liệu Phía AI (22 Tools)
+# Ohdidi MCP — Quy Chuẩn Vận Hành & Chuẩn Hóa Dữ Liệu Phía AI (23 Tools)
 
-Sử dụng skill này bất cứ khi nào người dùng yêu cầu thao tác với dữ liệu Ohdidi qua MCP: **Chủ nhà (Host), Chỗ nghỉ (Hosting), Hạng phòng (Room), Nguyên căn (Whole), Địa giới hành chính (Location/Google Maps), Hình ảnh (Google Drive/ZIP $\rightarrow$ WebP), Biểu giá cuối tuần & Khóa lịch.**
+Sử dụng skill này bất cứ khi nào người dùng yêu cầu thao tác với dữ liệu Ohdidi qua MCP: **Chủ nhà (Host), Chỗ nghỉ (Hosting), Hạng phòng (Room), Nguyên căn (Whole), Địa giới hành chính (Location/Google Maps), Hình ảnh (Google Drive/ZIP $\rightarrow$ WebP), Biểu giá cuối tuần, Khóa lịch & Đồng bộ iCal OTA.**
 
 > **Kiến trúc Bắt buộc ("AI Chuẩn Hóa 100% $\rightarrow$ Backend Thuần Ghi DB"):**
 > Backend Ohdidi (`HostingWriteServiceV2`) **KHÔNG** thực hiện regex bóc tách địa chỉ, **KHÔNG** truy vấn `LIKE` đoán tên tiện ích/vibe/loại phòng/loại giường, và **KHÔNG** tải hay convert ảnh.
@@ -286,10 +286,23 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
    - Mở bán lại: `action: "unlock"`, `dates: ["2026-11-15", "2026-11-16"]`.
 3. **Kích hoạt Hiển thị / Ẩn nhanh (`ohdidi_status_toggle`):**
    - Chỗ nghỉ mới tạo luôn có `status = 0` (Nháp). Sau khi kiểm tra qua `ohdidi_hosting_detail(hosting_id)` và người dùng xác nhận mở bán, gọi `ohdidi_status_toggle(type: "hosting", id: ..., status: 1)`.
+4. **Cấu hình & Đồng bộ Lịch iCal Hai Chiều (`ohdidi_calendar_ical_sync`):**
+   - Hỗ trợ cả Hạng phòng lẻ (`room`) và Nguyên căn (`whole`).
+   - Cung cấp link **Export URL** (`https://ohdidi.vn/ical/export/{token}.ics`) để chủ nhà đem sang gắn vào Airbnb/Booking/Agoda.
+   - Nhận link **Import URL** từ các sàn OTA đem về Ohdidi và kích hoạt kéo lịch tự động (`sync_now: true`):
+     ```json
+     {
+       "type": "room",
+       "reference_id": 15201,
+       "import_url": "https://www.airbnb.com/calendar/ical/12345678.ics?s=...",
+       "ota_slug": "airbnb.com",
+       "sync_now": true
+     }
+     ```
 
 ---
 
-## 📋 4. Bảng Tham Chiếu Nhanh 22 Công Cụ Ohdidi MCP
+## 📋 4. Bảng Tham Chiếu Nhanh 23 Công Cụ Ohdidi MCP
 
 | STT | Tên Tool | Tham số bắt buộc (`required`) | Dữ liệu chuẩn AI phải gửi lên |
 |:--:|:---|:---|:---|
@@ -314,7 +327,8 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
 | 19 | `ohdidi_whole_delete` | `whole_id` | Chặn xóa nếu đã có `BookingModel`; cascade xóa liên kết phòng, giường, lịch. |
 | 20 | `ohdidi_calendar_weekend_price`| `type`, `reference_id` | `type`: `"room"` hoặc `"whole"`. Truyền `friday_price`, `saturday_price`, `sunday_price`. |
 | 21 | `ohdidi_calendar_availability_lock`| `type`, `reference_id`, `dates` | `action`: `"lock"` (chặn lịch) hoặc `"unlock"` (mở bán lại). |
-| 22 | `ohdidi_status_toggle` | `type`, `id` | `type`: `"hosting"`, `"room"`, `"whole"`, `"host"`. Đảo hoặc gán `status` (`0`/`1`). |
+| 22 | `ohdidi_calendar_ical_sync` | `type`, `reference_id` | `type`: `"room"` hoặc `"whole"`. Cung cấp link Export Ohdidi (.ics) và lưu link Import từ Airbnb/Booking/Agoda. |
+| 23 | `ohdidi_status_toggle` | `type`, `id` | `type`: `"hosting"`, `"room"`, `"whole"`, `"host"`. Đảo hoặc gán `status` (`0`/`1`). |
 
 ---
 
