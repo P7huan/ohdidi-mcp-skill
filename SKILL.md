@@ -51,6 +51,11 @@ Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người d�
      - **Tọa độ (`lat, lng`) + Link Google Maps kiểm chứng (`https://www.google.com/maps?q=lat,lng`)**
 2. **Thông tin Thuế & Ngân hàng của Chủ nhà (Host):**
    - ⚠️ **RÀO CHẮN BẮT BUỘC VỀ THÔNG TIN THANH TOÁN:** Tuyệt đối **KHÔNG ĐƯỢC TỰ Ý GỌI `ohdidi_host_create` KHI CHƯA HỎI HOẶC XÁC NHẬN THÔNG TIN TÀI KHOẢN NGÂN HÀNG THỤ HƯỞNG**. Nếu người dùng gửi thông tin đối tác mà chưa có STK ngân hàng, AI **bắt buộc phải dừng lại hỏi**: *"Chủ nhà có thông tin tài khoản ngân hàng thụ hưởng (Ngân hàng, Số tài khoản, Chủ tài khoản) để đối soát doanh thu không, bạn có muốn bổ sung luôn không hay tạo trước rồi bổ sung sau?"*. Chỉ thực thi tạo Host khi người dùng đã cung cấp đủ STK hoặc xác nhận rõ ràng muốn bỏ qua để bổ sung sau.
+   - ⚠️ **RÀO CHẮN BẮT BUỘC VỀ CHÍNH SÁCH THUẾ VAT (`tax_included`):**
+     Khi tạo hoặc cập nhật Host có loại hình `household` hoặc `business`, AI **BẮT BUỘC** phải hỏi rõ chính sách thuế qua `ask_question`:
+     - `(Recommended) Đã bao gồm VAT (Giá trọn gói, khách thanh toán đúng số tiền niêm yết)` $\rightarrow$ `tax_included: true` (1).
+     - `Chưa bao gồm VAT (Hệ thống sẽ tự động cộng thêm % VAT khi khách đặt phòng hoặc xuất hóa đơn)` $\rightarrow$ `tax_included: false` (0).
+     - *Tuyệt đối không được tự ý gán ngầm `tax_included` khi người dùng chưa chọn, tránh làm sai lệch giá hiển thị trên website.*
    - Gọi `ohdidi_bank_list` để map đúng `bank_id` (số nguyên) từ tên ngân hàng người dùng cung cấp.
    - Xác nhận lại: Tên đối tác, SĐT, Loại hình (`household`/`business`), Mã số thuế, Chính sách VAT (`tax_included`, `tax_rate`, `invoice_type`), Chu kỳ đối soát (`settlement_type`) và Số tài khoản ngân hàng.
 3. **Thao tác Xóa Dữ liệu (`delete`):**
@@ -101,29 +106,32 @@ Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người d�
 - **Quy tắc bắt buộc:**
   1. **Tuyệt đối KHÔNG tự ý suy diễn tên phòng rồi âm thầm gọi tool `ohdidi_room_save` ngay.**
   2. **BẮT BUỘC lập một Bảng Tổng Kết (Markdown Table)** đối chiếu rõ ràng:
-     | STT | Tên gốc trong mô tả của khách | Tên đề xuất hiển thị trên Web (SEO) | Loại phòng (`room_type_id`) | Số lượng (`quantity`) | Sức chứa (`maximum`) | Giá niêm yết (`price`) | Cơ cấu Giường (`beds`) |
-     |:---:|:---|:---|:---|:---:|:---:|:---:|:---|
-     | 1 | Phòng đơn 1G lớn 4P + Ban công lớn | Phòng Đơn Ban Công Lớn View Rừng Thông | Phòng đơn (`9`) | 4 | 2 khách | 500.000đ | 1x Giường King (`7`) |
-     | 2 | Phòng đôi 6P ban công lớn | Phòng Đôi Ban Công Lớn Panorama | Phòng đôi (`6`) | 6 | 4 khách | 700.000đ | 2x Giường Đôi (`4`) |
-     | ... | ... | ... | ... | ... | ... | ... | ... |
-     | **TỔNG** | **Toàn bộ Chỗ nghỉ** | | | **30 phòng** | **50 khách** | | |
+     | STT | Tên gốc trong mô tả của khách | Tên đề xuất hiển thị trên Web (SEO) | Loại phòng (`room_type_id`) | Số lượng (`quantity`) | Sức chứa (`maximum`) | Giá niêm yết (`price`) | Chính sách VAT | Cơ cấu Giường (`beds`) |
+     |:---:|:---|:---|:---|:---:|:---:|:---:|:---:|:---|
+     | 1 | Phòng đơn 1G lớn 4P + Ban công lớn | Phòng Đơn Ban Công Lớn View Rừng Thông | Phòng đơn (`9`) | 4 | 2 khách | 500.000đ | Đã gồm VAT (8%) | 1x Giường King (`7`) |
+     | 2 | Phòng đôi 6P ban công lớn | Phòng Đôi Ban Công Lớn Panorama | Phòng đôi (`6`) | 6 | 4 khách | 700.000đ | Đã gồm VAT (8%) | 2x Giường Đôi (`4`) |
+     | ... | ... | ... | ... | ... | ... | ... | ... | ... |
+     | **TỔNG** | **Toàn bộ Chỗ nghỉ** | | | **30 phòng** | **50 khách** | | | |
   3. **Chốt chặn phê duyệt từ người dùng (User Approval Gate):**
      - Dừng lại hỏi người dùng xác nhận 2 điểm cốt lõi trước khi ghi DB:
        *"1. Tên các hạng phòng đề xuất hiển thị trên web Ohdidi như trên đã đúng ý bạn chưa, bạn có muốn đổi tên phòng nào không?*
-       *2. Tổng cơ cấu **X phòng** đã khớp chính xác 100% với thực tế chỗ nghỉ chưa để mình tiến hành lưu vào hệ thống?"*
-     - **Chỉ khi người dùng xác nhận OK (hoặc điều chỉnh tên phòng/số lượng xong)**, AI mới tiến hành chạy vòng lặp gọi `ohdidi_room_save`. Tuyệt đối không tự biên tự diễn lưu trước.
+       *2. Giá niêm yết và chính sách VAT (Đã gồm VAT / Chưa gồm VAT) cùng tổng cơ cấu **X phòng** đã khớp chính xác 100% với thực tế chỗ nghỉ chưa để mình tiến hành lưu vào hệ thống?"*
+     - **Chỉ khi người dùng xác nhận OK (hoặc điều chỉnh tên phòng/số lượng/thuế xong)**, AI mới tiến hành chạy vòng lặp gọi `ohdidi_room_save`. Tuyệt đối không tự biên tự diễn lưu trước.
 
-### Nguyên tắc 7: Nghiêm Cấm Tự Ý Đọc Mã Nguồn (Code Inspection Ban) & Minh Bạch Cơ Chế Giá
+### Nguyên tắc 7: Nghiêm Cấm Tự Ý Đọc Mã Nguồn (Code Inspection Ban) & Minh Bạch Cơ Chế Giá & VAT
 - 🚫 **TUYỆT ĐỐI CẤM TỰ Ý ĐỌC SOURCE CODE BACKEND (`apps/app/...`):**
   - Khi đang thao tác nghiệp vụ qua MCP (tạo host, dựng chỗ nghỉ, tạo phòng, chỉnh giá cuối tuần, kiểm tra trạng thái...), AI **KHÔNG ĐƯỢC PHÉP** chạy các lệnh shell như `grep`, `cat`, `head`, `read_file` để soi mã nguồn PHP backend.
   - Người dùng là Host/Quản trị viên đang làm việc ở tầng nghiệp vụ; việc tự ý đọc code gây mất thời gian và tạo cảm giác thiếu chuyên nghiệp.
   - **Ngoại lệ duy nhất:** Chỉ được đọc mã nguồn khi tool MCP gặp lỗi sập hệ thống (HTTP 500 / Exception nghiêm trọng) hoặc khi người dùng có chỉ định rõ ràng yêu cầu sửa code logic backend.
-- 💡 **Minh Bạch Cơ Chế Giá & Phụ Thu:**
+- 💡 **Minh Bạch Cơ Chế Giá & Thuế VAT:**
   - Khi cấu hình hoặc kiểm tra giá phòng, AI phải giải thích rõ ràng từng cấu phần giá:
     - **Giá gốc ngày thường (`price`):** Áp dụng cho các đêm từ Thứ Hai đến Thứ Năm.
     - **Biểu giá cuối tuần (`weekend_prices`):** Áp dụng riêng cho Thứ Sáu, Thứ Bảy, Chủ Nhật (thường tăng theo tỷ lệ % hoặc mức cố định).
+    - **Chính sách thuế VAT (`tax_included`):**
+      - Nếu `tax_included = 1`: Giá nhập vào là **giá trọn gói** đã có thuế. Khách đặt thanh toán đúng số tiền đó.
+      - Nếu `tax_included = 0`: Giá nhập vào là **giá Net**. Khi khách đặt phòng hoặc xuất hóa đơn, hệ thống sẽ **tự động cộng thêm 8% VAT** vào tổng hóa đơn.
     - **Phụ thu ngày lễ & Chính sách hoàn hủy:** Ghi rõ trong mục nội quy hoặc bài viết mô tả.
-  - Khi hiển thị giá trên website khách xem (Frontend), hệ thống Ohdidi tự động tính toán dựa trên ngày khách chọn lưu trú và chính sách thuế phí. AI cần chủ động giải thích rõ ràng công thức này nếu người dùng thắc mắc về con số hiển thị.
+  - Khi hiển thị giá trên website khách xem (Frontend), hệ thống Ohdidi tự động tính toán dựa trên ngày khách chọn lưu trú và chính sách thuế phí của Host. AI cần chủ động giải thích rõ ràng công thức này nếu người dùng thắc mắc về con số hiển thị.
 
 ---
 
