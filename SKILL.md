@@ -1,0 +1,267 @@
+---
+name: ohdidi-mcp
+description: Cẩm nang điều phối toàn diện 22 công cụ Ohdidi MCP (Host, Hosting, Room, Whole, Location GPS, WebP Image Optimizer, Calendar & Pricing). Bắt buộc kích hoạt khi tạo mới, cập nhật, tra cứu hoặc quản trị dữ liệu trên hệ thống Ohdidi qua MCP.
+---
+
+# Ohdidi MCP — Quy Chuẩn Vận Hành & Chuẩn Hóa Dữ Liệu Phía AI (22 Tools)
+
+Sử dụng skill này bất cứ khi nào người dùng yêu cầu thao tác với dữ liệu Ohdidi qua MCP: **Chủ nhà (Host), Chỗ nghỉ (Hosting), Hạng phòng (Room), Nguyên căn (Whole), Địa giới hành chính (Location/Google Maps), Hình ảnh (Google Drive/ZIP $\rightarrow$ WebP), Biểu giá cuối tuần & Khóa lịch.**
+
+> **Kiến trúc Bắt buộc ("AI Chuẩn Hóa 100% $\rightarrow$ Backend Thuần Ghi DB"):**
+> Backend Ohdidi (`HostingWriteServiceV2`) **KHÔNG** thực hiện regex bóc tách địa chỉ, **KHÔNG** truy vấn `LIKE` đoán tên tiện ích/vibe/loại phòng/loại giường, và **KHÔNG** tải hay convert ảnh.
+> **AI Agent phải chịu trách nhiệm xử lý và chuẩn hóa 100% dữ liệu ở phía Client** (phân giải ra mã `province_code`, `ward_code`, `type_id`, `room_type_id`, `bed_id`, mảng ID số nguyên `vibes: int[]`, `amenities: int[]`, tọa độ `latitude`/`longitude`, và chuyển đổi ảnh sang `.webp`/Base64) trước khi gọi MCP Tool gửi lên Backend.
+
+---
+
+## 🛡️ 1. Năm Nguyên Tắc Bất Di Bất Dịch (Core Guardrails)
+
+### Nguyên tắc 1: Phỏng vấn Chủ động khi Thiếu Thông tin (Zero-Guessing Gate)
+- **Tuyệt đối không tự bịa** các thông tin định danh, giá bán, sức chứa, số điện thoại hoặc tài khoản ngân hàng.
+- Khi người dùng yêu cầu tạo mới hoặc cập nhật nhưng thiếu thông tin:
+  1. **Tự động tra cứu gợi ý trước:** Gọi `ohdidi_host_find` hoặc `ohdidi_hosting_find` để tìm các Host/Chỗ nghỉ gần giống nhất trong hệ thống.
+  2. **Kích hoạt `ask_question`:** Gom các thông tin còn thiếu vào 1 lượt hỏi duy nhất, đưa các kết quả tìm được vào danh sách lựa chọn và đặt phương án hợp lý nhất ở đầu kèm nhãn `(Recommended)`.
+
+### Nguyên tắc 2: Bắt buộc dùng Multi-Select & Gửi Mảng ID Số Nguyên (`int[]`) cho Tiện ích, Vibe, Phòng, Giường
+- Với các trường chọn nhiều hoặc danh mục cố định (**Tiện ích `amenities`**, **Phong cách `vibes`**, **Loại phòng `room_type_id`**, **Loại giường `bed_id`**):
+  1. Luôn gọi `ohdidi_hosting_amenities_list` trước để lấy danh sách tên kèm **ID số nguyên chuẩn** đang có trong Database (`vibes`, `amenities`, `room_types`, `beds`).
+  2. Dùng công cụ `ask_question` với `is_multi_select: true` hiển thị tên tiếng Việt thân thiện để người dùng tick chọn trực tiếp.
+  3. Sau khi người dùng chọn xong, **AI tự ánh xạ tên sang ID số nguyên** và chỉ truyền mảng ID số nguyên (ví dụ: `"vibes": [3, 5, 11]`, `"amenities": [1, 2, 14, 25]`, `"room_type_id": 14`, `"beds": [{"bed_id": 7, "quantity": 1}]`) lên MCP Tool. **Tuyệt đối không gửi chuỗi chữ thô lên Backend.**
+
+### Nguyên tắc 3: Chốt chặn Xác nhận Độ Chính Xác Cao (Confirmation Gate)
+Bắt buộc tóm tắt và yêu cầu người dùng **Xác nhận (Confirm)** trước khi thực thi đối với 3 nhóm dữ liệu nhạy cảm:
+1. **Địa chỉ & Tọa độ GPS (Google Maps):**
+   - Nếu người dùng gửi link Google Maps (`maps.app.goo.gl/...`, `goo.gl/maps/...`, hoặc `google.com/maps/place/...`), AI dùng lệnh `curl -sIL <url>` ở phía Client để giải mã URL chuyển hướng và trích xuất tọa độ `@latitude,longitude` cùng tên đường/phường/tỉnh.
+   - Gọi `ohdidi_location_provinces` $\rightarrow$ lấy `province_code` (2 chữ số, VD: `"68"`), sau đó gọi `ohdidi_location_wards` $\rightarrow$ lấy `ward_code` (5 chữ số, VD: `"24745"`) và tọa độ chuẩn.
+   - Hiển thị rõ: **Địa chỉ đầy đủ + Mã Phường (`ward_code`) / Mã Tỉnh (`province_code`) + Tọa độ (`lat, lng`) + Link Google Maps kiểm chứng (`https://www.google.com/maps?q=lat,lng`)** để người dùng xác nhận trước khi gửi lên BE.
+2. **Thông tin Thuế & Ngân hàng của Chủ nhà (Host):**
+   - Gọi `ohdidi_bank_list` để map đúng `bank_id` (số nguyên) từ tên ngân hàng người dùng cung cấp.
+   - Xác nhận lại: Tên đối tác, SĐT, Loại hình (`household`/`business`), Mã số thuế, Chính sách VAT (`tax_included`, `tax_rate`, `invoice_type`), Chu kỳ đối soát (`settlement_type`) và Số tài khoản ngân hàng.
+3. **Thao tác Xóa Dữ liệu (`delete`):**
+   - Trước khi gọi `ohdidi_room_delete`, `ohdidi_whole_delete`, `ohdidi_hosting_delete`, hoặc `ohdidi_host_delete`, luôn hỏi xác nhận rõ ID + Tên đối tượng cần xóa.
+
+### Nguyên tắc 4: Tiền xử lý Ảnh Google Drive / ZIP sang WebP 100% Phía Client
+- **Tuyệt đối không xử lý ảnh ở Backend.** Mọi thao tác tải file từ Google Drive, giải nén `.zip`, resize và convert sang `.webp` phải do AI thực hiện ở máy Client trước khi gọi MCP.
+- Khi người dùng gửi link **Google Drive**, đường dẫn file **`.zip`**, hoặc thư mục ảnh:
+  1. Chạy script CLI thuần Client đi kèm của skill để tự động tải về `/tmp`, giải nén, resize $\le 1920\text{px}$ và chuyển toàn bộ sang định dạng **`.webp` (quality 82%)** kèm chuỗi Base64 chuẩn:
+     ```bash
+     php ~/.gemini/config/skills/ohdidi-mcp/scripts/process-images.php \
+       --source="<LINK_GOOGLE_DRIVE_HOAC_FILE_ZIP>" \
+       --base64=1 \
+       --quality=82 \
+       --max-width=1920
+     ```
+  2. Lấy mảng `mcp_images` (chứa `{filename, data: "data:image/webp;base64,..."}`) hoặc `webp_files` từ JSON output của script và gửi thẳng lên MCP tool `ohdidi_hosting_upload_images`:
+     ```json
+     {
+       "hosting_id": 6593,
+       "append": false,
+       "images": [
+         {"filename": "photo_01.webp", "data": "data:image/webp;base64,UklGR..."}
+       ]
+     }
+     ```
+  3. **Lưu ý tham số `append`:**
+     - `append: false` (Mặc định): Thay thế toàn bộ album cũ và lấy ảnh đầu tiên làm ảnh bìa (`image`).
+     - `append: true`: Giữ nguyên album cũ, nối thêm ảnh mới vào cuối.
+
+### Nguyên tắc 5: Tự Động Biên Tập SEO & Phân Biệt Giới Hạn Cột `content`
+- **Chỗ nghỉ (`ohdidi_hosting_create` / `ohdidi_hosting_update`):**
+  - Cột `content` trong DB là `LONGTEXT`. **AI BẮT BUỘC tự biên tập** bài văn hoàn chỉnh **3 - 4 đoạn văn chuẩn SEO** giàu cảm xúc nghỉ dưỡng, sử dụng thẻ HTML (`<p>`, `<h3>`, `<ul>`, `<li>`, `<strong>`).
+  - **AI BẮT BUỘC tự sinh trọn bộ 3 trường SEO** (`seo_title`, `seo_description` $\le 160$ ký tự, `seo_keywords`) và gửi kèm trong payload tạo/cập nhật chỗ nghỉ (Backend không tự sinh thay).
+- **Hạng phòng & Nguyên căn (`ohdidi_room_save` / `ohdidi_whole_save`):**
+  - Cột `content` trong bảng `hosting_room` và `hosting_whole` chỉ là **`VARCHAR(255)`**.
+  - **CHỈ viết mô tả ngắn gọn $\le 250$ ký tự văn bản thuần** (tóm tắt diện tích, tầm nhìn, nội thất nổi bật), không truyền bài văn HTML dài vào đây.
+
+---
+
+## 📚 2. Từ Điển ID Số Nguyên Chuẩn Trong Database (AI Map Trực Tiếp)
+
+### A. Loại hình Chỗ nghỉ (`type_id` / `type`) & Hình thức Thuê (`rental_type`)
+- **`type_id`:**
+  - `3`: Homestay (`homestay` - Mặc định)
+  - `4`: Villa (`villa`)
+  - `5`: Khách sạn (`hotel`)
+  - `6`: Resort (`resort`)
+- **`rental_type`:**
+  - `whole`: Cho thuê nguyên căn.
+  - `room`: Cho thuê theo từng hạng phòng lẻ.
+- **`tag_type` (Thẻ phân loại chiến lược):**
+  - `strategy`: Chỗ nghỉ Chiến lược (ưu tiên đẩy top).
+  - `potential`: Chỗ nghỉ Tiềm năng.
+  - `normal`: Chỗ nghỉ Bình thường (mặc định).
+
+### B. Danh mục 15 Loại Phòng Chuẩn (`room_type_id` - Truyền Số Nguyên)
+Khi gọi `ohdidi_room_save`, AI **chỉ truyền số nguyên `room_type_id`** theo bảng sau:
+| `room_type_id` (int) | Tên Loại Phòng | Gợi ý khi người dùng mô tả |
+|:--:|:---|:---|
+| **`5`** | Phòng gia đình | Phòng family, gia đình |
+| **`6`** | Phòng đôi | Phòng đôi, 1 giường đôi |
+| **`7`** | Phòng Dorm | Phòng tập thể, giường tầng |
+| **`8`** | Bungalow | Bungalow riêng biệt |
+| **`9`** | Phòng đơn *(Mặc định)* | Phòng đơn, single |
+| **`10`** | Phòng suite | Suite cao cấp |
+| **`11`** | Studio | Căn hộ Studio |
+| **`12`** | Phòng Twin | 2 giường đơn |
+| **`13`** | Phòng Triple | Phòng 3 khách / 3 giường |
+| **`14`** | Phòng Deluxe | Deluxe |
+| **`15`** | Lều | Lều glamping, camping |
+| **`17`** | Superior | Superior |
+| **`20`** | Penthouse | Penthouse |
+| **`22`** | Phòng Standard | Tiêu chuẩn |
+| **`23`** | Phòng Double | Double |
+
+### C. Danh mục 8 Loại Giường Chuẩn (`bed_id` trong `beds` - Truyền Số Nguyên)
+> ⚠️ **Lưu ý:** Trong Database chỉ có các ID từ `3` đến `10` (không có ID 1 và 2). AI **bắt buộc truyền `bed_id` (int)**.
+
+| `bed_id` (int) | Tên Chuẩn Trong DB | Gợi ý khi người dùng mô tả |
+|:--:|:---|:---|
+| **`3`** | Giường đơn | Giường đơn, single, 1m2 |
+| **`4`** | Giường đôi | Giường đôi, double |
+| **`5`** | Giường tầng | Giường tầng, bunk bed |
+| **`6`** | Giường Sofa | Sofa bed |
+| **`7`** | King size | Giường King, 1m8 |
+| **`8`** | Queen size | Giường Queen, 1m6 |
+| **`9`** | Nệm Futon | Nệm trải sàn, đệm phụ, futon |
+| **`10`** | Super King size | Giường Super King, 2m |
+
+- **Mẫu JSON chuẩn truyền `beds` và `amenities` trong `ohdidi_room_save` / `ohdidi_whole_save`:**
+  ```json
+  {
+    "hosting_id": 6593,
+    "title": "Phòng Deluxe Ban Công View Đồi Thông",
+    "room_type_id": 14,
+    "price": 950000,
+    "quantity": 2,
+    "maximum": 2,
+    "area": 32,
+    "content": "Phòng Deluxe 32m2 có ban công riêng ngắm trọn đồi thông và bồn tắm nằm thư giãn.",
+    "beds": [
+      {"bed_id": 7, "quantity": 1},
+      {"bed_id": 6, "quantity": 1}
+    ],
+    "amenities": [1, 2, 8, 15, 22]
+  }
+  ```
+
+### D. 9 Trường Quy Định Chỗ Nghỉ (`rules` trong `HostingRulesModel`)
+Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_update`, AI điền đầy đủ các khóa sau:
+```json
+"rules": {
+  "check_in": "14:00",
+  "check_out": "12:00",
+  "cancel": "Linh hoạt: Miễn phí hủy phòng trước 24 giờ so với giờ nhận phòng.",
+  "cooking": "Cho phép nấu ăn cơ bản",
+  "smoking": "Không hút thuốc trong phòng kín",
+  "party": "Cho phép tổ chức tiệc BBQ ngoài trời đến 22:00",
+  "pet": "Không mang theo thú cưng",
+  "surcharge": "Phụ thu 150.000đ/khách phát sinh, trẻ em dưới 6 tuổi miễn phí",
+  "payment": "Thanh toán 100% hoặc đặt cọc 50% khi giữ phòng"
+}
+```
+
+---
+
+## 🔄 3. Quy Trình Thực Thi Chuẩn Theo Từng Nghiệp Vụ
+
+### Nghiệp vụ 1: Onboarding hoặc Cập nhật Chủ nhà (Host)
+1. **Kiểm tra tồn tại:** Gọi `ohdidi_host_find(keyword: "<SĐT hoặc Tên>")`.
+   - Nếu có kết quả gần đúng $\rightarrow$ dùng `ask_question` hỏi người dùng muốn dùng Host sẵn có hay tạo mới.
+2. **Nếu tạo mới (`ohdidi_host_create`):**
+   - Thu thập đủ: `name`, `phone` (bắt buộc), `email`, `address`, `host_type` (`household` hoặc `business`), `cooperation_status` (`partner` hoặc `partner_no_contract`), `settlement_type` (`per_booking`, `daily`, `weekly`, `monthly`), `tax_included` (`true`/`false`), `tax_rate` (mặc định `8.0`), `invoice_type` (`vat`, `sales`, `no_vat`, `none`).
+   - Nếu có thông tin ngân hàng: gọi `ohdidi_bank_list(keyword: "...")` lấy `bank_id` (int), sau đó truyền `bank_id`, `bank_number`, `bank_holder_name`.
+3. **Nếu cập nhật (`ohdidi_host_update`):**
+   - Truyền `host_id` và các trường cần sửa đổi (lưu ý `alias_name` tối đa 20 ký tự).
+
+### Nghiệp vụ 2: Tạo Mới Chỗ Nghỉ Trọn Gói (`ohdidi_hosting_create`)
+1. **Xác định Host & Chuẩn hóa Địa chỉ GPS:**
+   - Có `host_id` từ bước 1.
+   - Bóc tách link Google Maps (nếu có) + gọi `ohdidi_location_provinces` $\rightarrow$ `ohdidi_location_wards(province_code)` để lấy chính xác `province_code`, `ward_code`, `latitude`, `longitude`.
+2. **Phỏng vấn Trải nghiệm & Tiện ích qua `ask_question`:**
+   - Gọi `ohdidi_hosting_amenities_list(type: "all")` trước.
+   - Hỏi người dùng (multi-select) về: Phong cách (`vibes`), Tiện ích nổi bật (`amenities`), Phân loại (`tag_type`), Giá tham khảo, Sức chứa (`qnt_room`, `qnt_guest`, `qnt_bed`, `qnt_bathroom`, `area`), Giờ nhận/trả phòng và Link video review (`url_review`).
+3. **Biên tập Bài viết 3-4 Đoạn văn HTML, SEO & Khởi tạo:**
+   - Soạn `content` gồm 3-4 đoạn văn chuẩn SEO có thẻ `<p>`, `<h3>`, `<ul>`, `<li>`, cùng `seo_title`, `seo_description`, `seo_keywords`.
+   - Ánh xạ toàn bộ `vibes` và `amenities` sang mảng ID số nguyên (`int[]`).
+   - Gọi `ohdidi_hosting_create` với dữ liệu đã chuẩn hóa 100%.
+4. **Nạp Hình ảnh WebP Phía Client:**
+   - Chạy `process-images.php` ở phía Client để tải ảnh Drive/ZIP, convert sang WebP/Base64 và gửi mảng `mcp_images` vào `ohdidi_hosting_upload_images`.
+
+### Nghiệp vụ 3: Thiết lập Hạng Phòng (`Room`), Nguyên Căn (`Whole`) & Liên Kết
+> ⚠️ **Quy tắc thứ tự bắt buộc:**
+> - Khi tạo Chỗ nghỉ mới, `ohdidi_hosting_create` chỉ lưu bản ghi `HostingModel` (cùng Rules, Vibes, Amenities, Location).
+> - Nếu chỗ nghỉ cho thuê Nguyên căn (`rental_type = "whole"`), AI tiếp tục gọi `ohdidi_whole_save` để khởi tạo chi tiết Nguyên căn.
+> - Nếu chỗ nghỉ vừa có các phòng ngủ con vừa bán Nguyên căn (cần liên kết qua bảng `hosting_whole_room`), **BẮT BUỘC gọi `ohdidi_room_save` tạo các phòng lẻ trước** để nhận về `room_id`, sau đó mới gọi `ohdidi_whole_save` truyền mảng `rooms: [{"room_id": ..., "quantity": ...}]`.
+
+1. **Tạo/Cập nhật Hạng phòng lẻ (`ohdidi_room_save`):**
+   - Tạo mới: truyền `hosting_id` (không truyền `room_id`).
+   - Cập nhật: truyền `room_id` (và `hosting_id`).
+   - Cấu hình bằng ID chuẩn: `title`, `room_type_id` (int), `price`, `price_origin`, `quantity`, `maximum`, `maximum_adult`, `maximum_child`, `area`, `breakfast_included`, `content` ($\le 250$ ký tự), `beds` (`[{"bed_id": int, "quantity": int}]`), `amenities` (`int[]`), `weekend_prices` (`{"friday": ..., "saturday": ..., "sunday": ...}`).
+2. **Tạo/Cập nhật Nguyên căn (`ohdidi_whole_save`):**
+   - Truyền `hosting_id`, `title`, `price`, `maximum`, `room_quantity`, `area`, `content` ($\le 250$ ký tự), `beds` (`[{"bed_id": int, "quantity": int}]`), `amenities` (`int[]`), `weekend_prices`, và mảng `rooms` (`[{"room_id": int, "quantity": int}]`).
+
+### Nghiệp vụ 4: Quản trị Biểu giá Cuối tuần, Đóng/Mở Lịch & Xuất bản
+1. **Đặt biểu giá cuối tuần rời (`ohdidi_calendar_weekend_price`):**
+   ```json
+   {
+     "type": "room",
+     "reference_id": 15201,
+     "friday_price": 1200000,
+     "saturday_price": 1500000,
+     "sunday_price": 1200000,
+     "original_price": 1800000
+   }
+   ```
+2. **Đóng / Mở lịch bán phòng (`ohdidi_calendar_availability_lock`):**
+   - Đóng phòng: `action: "lock"`, `dates: ["2026-11-15", "2026-11-16"]`, `quantity: 1`, `note: "Chủ nhà bảo trì"`.
+   - Mở bán lại: `action: "unlock"`, `dates: ["2026-11-15", "2026-11-16"]`.
+3. **Kích hoạt Hiển thị / Ẩn nhanh (`ohdidi_status_toggle`):**
+   - Chỗ nghỉ mới tạo luôn có `status = 0` (Nháp). Sau khi kiểm tra qua `ohdidi_hosting_detail(hosting_id)` và người dùng xác nhận mở bán, gọi `ohdidi_status_toggle(type: "hosting", id: ..., status: 1)`.
+
+---
+
+## 📋 4. Bảng Tham Chiếu Nhanh 22 Công Cụ Ohdidi MCP
+
+| STT | Tên Tool | Tham số bắt buộc (`required`) | Dữ liệu chuẩn AI phải gửi lên |
+|:--:|:---|:---|:---|
+| 1 | `ohdidi_bank_list` | *(Không)* | Truyền `keyword` (VD: `"Vietcombank"`) để lấy `bank_id` (int). |
+| 2 | `ohdidi_host_find` | `keyword` | Luôn gọi trước khi tạo Host để tránh trùng SĐT/Email. |
+| 3 | `ohdidi_host_create` | `name`, `phone` | Truyền `bank_id` (int), cấu hình VAT, hóa đơn, đối soát. |
+| 4 | `ohdidi_host_update` | `host_id` | Cập nhật thông tin Host, thuế, đối soát và STK ngân hàng. |
+| 5 | `ohdidi_host_delete` | `host_id` | Chỉ xóa được khi Host chưa có Chỗ nghỉ nào phát sinh Booking. |
+| 6 | `ohdidi_location_provinces` | *(Không)* | Truyền `keyword` tên tỉnh/thành để lấy `province_code` (2 chữ số, VD `"68"`). |
+| 7 | `ohdidi_location_wards` | `province_code` | Truyền `keyword` tên phường/xã để lấy `ward_code` (5 chữ số) và `latitude`, `longitude`. |
+| 8 | `ohdidi_hosting_amenities_list`| *(Không)* | Lấy ID số nguyên của `vibes`, `amenities`, `room_types`, `beds`. |
+| 9 | `ohdidi_hosting_find` | *(Không)* | Tìm theo `keyword` hoặc `host_id`. |
+| 10 | `ohdidi_hosting_detail` | `hosting_id` | Lấy Full JSON chỗ nghỉ (Host, Rules, Vibes, Amenities, Rooms, Wholes). |
+| 11 | `ohdidi_hosting_create` | `title`, `host_id` | Gửi `type_id`, `province_code`, `ward_code`, `vibes: int[]`, `amenities: int[]`, HTML `content`, SEO. |
+| 12 | `ohdidi_hosting_update` | `hosting_id` | Gửi ID chuẩn (`type_id`, `province_code`, `ward_code`, `vibes: int[]`, `amenities: int[]`). |
+| 13 | `ohdidi_hosting_delete` | `hosting_id` | Chặn xóa nếu đã có Booking; tự động dọn sạch cascade các bảng phụ. |
+| 14 | `ohdidi_hosting_upload_images` | `hosting_id`, `images` | Gửi mảng ảnh `.webp` / Base64 đã convert từ `process-images.php` ở Client. |
+| 15 | `ohdidi_hosting_upload_zip` | `hosting_id`, `zip_path` | Công cụ dự phòng khi file `.zip` đã nằm sẵn trên đĩa local của server. |
+| 16 | `ohdidi_room_save` | `title` | Gửi `room_type_id` (int), `beds: [{"bed_id": int, "quantity": int}]`, `amenities: int[]`. |
+| 17 | `ohdidi_room_delete` | `room_id` | Chặn xóa nếu đã có `BookingRoomModel`; cascade xóa giường, tiện nghi, lịch. |
+| 18 | `ohdidi_whole_save` | `hosting_id` | Gửi `beds: [{"bed_id": int, "quantity": int}]`, `amenities: int[]`, `rooms: [{"room_id": int, "quantity": int}]`. |
+| 19 | `ohdidi_whole_delete` | `whole_id` | Chặn xóa nếu đã có `BookingModel`; cascade xóa liên kết phòng, giường, lịch. |
+| 20 | `ohdidi_calendar_weekend_price`| `type`, `reference_id` | `type`: `"room"` hoặc `"whole"`. Truyền `friday_price`, `saturday_price`, `sunday_price`. |
+| 21 | `ohdidi_calendar_availability_lock`| `type`, `reference_id`, `dates` | `action`: `"lock"` (chặn lịch) hoặc `"unlock"` (mở bán lại). |
+| 22 | `ohdidi_status_toggle` | `type`, `id` | `type`: `"hosting"`, `"room"`, `"whole"`, `"host"`. Đảo hoặc gán `status` (`0`/`1`). |
+
+---
+
+## 🔄 5. Tự Động Cập Nhật & Đồng Bộ Skill Từ Git (`P7huan/ohdidi-mcp-skill`)
+
+Skill này được quản lý tại GitHub Repository riêng: `git@github.com:P7huan/ohdidi-mcp-skill.git` (`https://github.com/P7huan/ohdidi-mcp-skill`).
+- **Khi người dùng yêu cầu "cập nhật skill ohdidi-mcp" hoặc "kéo bản mới nhất của skill về":**
+  Chạy lệnh sau:
+  ```bash
+  git -C ~/.gemini/config/skills/ohdidi-mcp pull --ff-only origin main
+  ```
+- **Khi người dùng chỉnh sửa `SKILL.md` hoặc `scripts/process-images.php` và yêu cầu "đẩy/push skill lên git":**
+  Chạy lệnh sau:
+  ```bash
+  cd ~/.gemini/config/skills/ohdidi-mcp && git add -A && git commit -m "chore(skill): update ohdidi-mcp workflow" && git push origin main
+  ```
+- **Cài đặt trên máy mới:**
+  ```bash
+  git clone git@github.com:P7huan/ohdidi-mcp-skill.git ~/.gemini/config/skills/ohdidi-mcp
+  ```
