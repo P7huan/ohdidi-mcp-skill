@@ -46,6 +46,7 @@ Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người d�
      - **Phường/Xã (`ward_code`) & Tỉnh/Thành (`province_code`):** `...`
      - **Tọa độ (`lat, lng`) + Link Google Maps kiểm chứng (`https://www.google.com/maps?q=lat,lng`)**
 2. **Thông tin Thuế & Ngân hàng của Chủ nhà (Host):**
+   - ⚠️ **RÀO CHẮN BẮT BUỘC VỀ THÔNG TIN THANH TOÁN:** Tuyệt đối **KHÔNG ĐƯỢC TỰ Ý GỌI `ohdidi_host_create` KHI CHƯA HỎI HOẶC XÁC NHẬN THÔNG TIN TÀI KHOẢN NGÂN HÀNG THỤ HƯỞNG**. Nếu người dùng gửi thông tin đối tác mà chưa có STK ngân hàng, AI **bắt buộc phải dừng lại hỏi**: *"Chủ nhà có thông tin tài khoản ngân hàng thụ hưởng (Ngân hàng, Số tài khoản, Chủ tài khoản) để đối soát doanh thu không, bạn có muốn bổ sung luôn không hay tạo trước rồi bổ sung sau?"*. Chỉ thực thi tạo Host khi người dùng đã cung cấp đủ STK hoặc xác nhận rõ ràng muốn bỏ qua để bổ sung sau.
    - Gọi `ohdidi_bank_list` để map đúng `bank_id` (số nguyên) từ tên ngân hàng người dùng cung cấp.
    - Xác nhận lại: Tên đối tác, SĐT, Loại hình (`household`/`business`), Mã số thuế, Chính sách VAT (`tax_included`, `tax_rate`, `invoice_type`), Chu kỳ đối soát (`settlement_type`) và Số tài khoản ngân hàng.
 3. **Thao tác Xóa Dữ liệu (`delete`):**
@@ -188,6 +189,7 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
    - Nếu có kết quả gần đúng $\rightarrow$ dùng `ask_question` gợi ý ngay Host đó ở vị trí đầu tiên `(Recommended)` để người dùng xác nhận dùng lại hay tạo mới.
 2. **Nếu tạo mới (`ohdidi_host_create`):**
    - Thu thập đủ: `name`, `phone` (bắt buộc), `email`, `address`, `host_type` (`household` hoặc `business`), `cooperation_status` (`partner` hoặc `partner_no_contract`), `settlement_type` (`per_booking`, `daily`, `weekly`, `monthly`), `tax_included` (`true`/`false`), `tax_rate` (mặc định `8.0`), `invoice_type` (`vat`, `sales`, `no_vat`, `none`).
+   - ⚠️ **Chặn thiếu thông tin thanh toán:** Nếu context chưa có tài khoản ngân hàng, luôn hỏi trước người dùng xem có muốn nhập Tên ngân hàng, Số tài khoản, Chủ tài khoản ngay không.
    - Nếu có thông tin ngân hàng: gọi `ohdidi_bank_list(keyword: "...")` lấy `bank_id` (int), sau đó truyền `bank_id`, `bank_number`, `bank_holder_name`.
 3. **Nếu cập nhật (`ohdidi_host_update`):**
    - Truyền `host_id` và các trường cần sửa đổi (lưu ý `alias_name` tối đa 20 ký tự).
