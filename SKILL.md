@@ -228,10 +228,12 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
 ### Nghiệp vụ 1: Onboarding hoặc Cập nhật Chủ nhà (Host)
 1. **Phân tích Context & Kiểm tra tồn tại:** Đọc kỹ SĐT/Tên chủ nhà trong context người dùng gửi $\rightarrow$ Gọi `ohdidi_host_find(keyword: "<SĐT hoặc Tên>")`.
    - Nếu có kết quả gần đúng $\rightarrow$ dùng `ask_question` gợi ý ngay Host đó ở vị trí đầu tiên `(Recommended)` để người dùng xác nhận dùng lại hay tạo mới.
+   - Nếu Host đã có hợp đồng: Luôn hiển thị đường dẫn tải trực tiếp **File PDF Hợp đồng** (`pdf_url`).
 2. **Nếu tạo mới (`ohdidi_host_create`):**
    - Thu thập đủ: `name`, `phone` (bắt buộc), `email`, `address`, `host_type` (`household` hoặc `business`), `cooperation_status` (`partner` hoặc `partner_no_contract`), `settlement_type` (`per_booking`, `daily`, `weekly`, `monthly`), `tax_included` (`true`/`false`), `tax_rate` (mặc định `8.0`), `invoice_type` (`vat`, `sales`, `no_vat`, `none`).
    - ⚠️ **Chặn thiếu thông tin thanh toán:** Nếu context chưa có tài khoản ngân hàng, luôn hỏi trước người dùng xem có muốn nhập Tên ngân hàng, Số tài khoản, Chủ tài khoản ngay không.
    - Nếu có thông tin ngân hàng: gọi `ohdidi_bank_list(keyword: "...")` lấy `bank_id` (int), sau đó truyền `bank_id`, `bank_number`, `bank_holder_name`.
+   - 📄 **Bắt buộc trả về File PDF Hợp đồng:** Tool `ohdidi_host_create` tự động sinh hợp đồng và xuất file PDF lưu trữ công khai. AI **bắt buộc phải hiển thị đường link tải file PDF này (`pdf_url`)** trong phản hồi cho người dùng.
 3. **Nếu cập nhật (`ohdidi_host_update`):**
    - Truyền `host_id` và các trường cần sửa đổi (lưu ý `alias_name` tối đa 20 ký tự).
 
@@ -247,6 +249,9 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
    - Kết hợp toàn bộ dữ liệu từ Context + các lựa chọn Multi-Select của người dùng để viết bài `content` chuẩn SEO chuyên sâu khoảng **250 - 300 dòng HTML** (`<h2>`, `<h3>`, `<p>`, `<ul>`, `<li>`, `<strong>`), cùng `seo_title`, `seo_description`, `seo_keywords`.
    - Ánh xạ toàn bộ `vibes` và `amenities` sang mảng ID số nguyên (`int[]`).
    - Gọi `ohdidi_hosting_create` với dữ liệu đã chuẩn hóa 100%.
+   - 🌐 **Bắt buộc trả về Link Client & Admin:** Khi tạo xong chỗ nghỉ, AI **bắt buộc cung cấp đầy đủ cả 2 đường dẫn**:
+     - `client_url`: Link xem Chỗ nghỉ trực tiếp trên sàn ngoài Website khách xem (`https://ohdidi.vn/{type}/{slug}`).
+     - `admin_url`: Link quản lý và duyệt Chỗ nghỉ trên hệ thống Admin Backend.
 4. **Nạp Hình ảnh WebP Phía Client:**
    - Chạy `process-images.php` ở phía Client để tải ảnh Drive/ZIP, convert sang WebP/Base64 và gửi mảng `mcp_images` vào `ohdidi_hosting_upload_images`.
 
