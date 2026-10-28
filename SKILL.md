@@ -15,24 +15,36 @@ Sử dụng skill này bất cứ khi nào người dùng yêu cầu thao tác v
 
 ## 🛡️ 1. Năm Nguyên Tắc Bất Di Bất Dịch (Core Guardrails)
 
-### Nguyên tắc 1: Phỏng vấn Chủ động khi Thiếu Thông tin (Zero-Guessing Gate)
-- **Tuyệt đối không tự bịa** các thông tin định danh, giá bán, sức chứa, số điện thoại hoặc tài khoản ngân hàng.
-- Khi người dùng yêu cầu tạo mới hoặc cập nhật nhưng thiếu thông tin:
-  1. **Tự động tra cứu gợi ý trước:** Gọi `ohdidi_host_find` hoặc `ohdidi_hosting_find` để tìm các Host/Chỗ nghỉ gần giống nhất trong hệ thống.
-  2. **Kích hoạt `ask_question`:** Gom các thông tin còn thiếu vào 1 lượt hỏi duy nhất, đưa các kết quả tìm được vào danh sách lựa chọn và đặt phương án hợp lý nhất ở đầu kèm nhãn `(Recommended)`.
+### Nguyên tắc 1: Thấu Hiểu Toàn Bộ Context Trước Khi Phỏng Vấn & Gợi Ý Thông Minh (Context-First Interview)
+- **Đọc kỹ & bóc tách 100% dữ liệu đầu vào trước:** Trước khi đặt bất kỳ câu hỏi nào, AI **BẮT BUỘC** phải phân tích toàn bộ đoạn tin nhắn, ghi chú, bảng giá, hình ảnh, hoặc link Google Maps/Drive mà người dùng đã gửi để trích xuất tối đa các thông tin đã có (tên chỗ nghỉ, loại hình villa/homestay, số phòng, sức chứa, tiện ích đã nhắc tới, vị trí, giá bán...).
+- **Tuyệt đối không hỏi lại những gì người dùng đã cung cấp trong context.**
+- **Gợi ý thông minh bám sát Context:**
+  1. Tự động gọi `ohdidi_host_find`, `ohdidi_hosting_find`, `ohdidi_location_provinces`, `ohdidi_location_wards`, và `ohdidi_hosting_amenities_list` dựa trên các từ khóa trích xuất được từ context của người dùng.
+  2. Khi dùng `ask_question` để hỏi những thông tin **thực sự còn thiếu** hoặc cần chốt: **Đưa các phương án gợi ý sát nhất với context của chỗ nghỉ đó lên đầu** kèm nhãn `(Recommended)` (Ví dụ: nếu context là *"Villa rừng thông Hồ Tuyền Lâm Đà Lạt"*, tự động đề xuất ngay các Vibe *View rừng thông, View hồ, Yên tĩnh, Săn mây, BBQ* thay vì đưa ra danh sách ngẫu nhiên).
 
 ### Nguyên tắc 2: Bắt buộc dùng Multi-Select & Gửi Mảng ID Số Nguyên (`int[]`) cho Tiện ích, Vibe, Phòng, Giường
 - Với các trường chọn nhiều hoặc danh mục cố định (**Tiện ích `amenities`**, **Phong cách `vibes`**, **Loại phòng `room_type_id`**, **Loại giường `bed_id`**):
   1. Luôn gọi `ohdidi_hosting_amenities_list` trước để lấy danh sách tên kèm **ID số nguyên chuẩn** đang có trong Database (`vibes`, `amenities`, `room_types`, `beds`).
-  2. Dùng công cụ `ask_question` với `is_multi_select: true` hiển thị tên tiếng Việt thân thiện để người dùng tick chọn trực tiếp.
+  2. Lọc ra các lựa chọn phù hợp nhất với context người dùng gửi và bật công cụ `ask_question` với `is_multi_select: true` để người dùng tick chọn bổ sung/xác nhận nhanh.
   3. Sau khi người dùng chọn xong, **AI tự ánh xạ tên sang ID số nguyên** và chỉ truyền mảng ID số nguyên (ví dụ: `"vibes": [3, 5, 11]`, `"amenities": [1, 2, 14, 25]`, `"room_type_id": 14`, `"beds": [{"bed_id": 7, "quantity": 1}]`) lên MCP Tool. **Tuyệt đối không gửi chuỗi chữ thô lên Backend.**
 
-### Nguyên tắc 3: Chốt chặn Xác nhận Độ Chính Xác Cao (Confirmation Gate)
-Bắt buộc tóm tắt và yêu cầu người dùng **Xác nhận (Confirm)** trước khi thực thi đối với 3 nhóm dữ liệu nhạy cảm:
-1. **Địa chỉ & Tọa độ GPS (Google Maps):**
+### Nguyên tắc 3: Chuẩn Hóa Địa Chỉ (`address` CHỈ Lưu Số Nhà + Đường) & Chốt Chặn Xác Nhận
+Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người dùng **Xác nhận (Confirm)** trước khi thực thi đối với 3 nhóm dữ liệu nhạy cảm:
+1. **Địa chỉ (`address`) & Tọa độ GPS (Google Maps) — CHỐNG LẶP ĐỊA DANH TRÊN UI:**
+   - ⚠️ **QUY TẮC BẮT BUỘC VỀ TRƯỜNG `address`:**
+     Trên giao diện Ohdidi (`LocationResolver::resolveV2`), hệ thống tự động ghép chuỗi hiển thị theo công thức:
+     `full_address = address + ", " + ward_name + ", " + province_name`.
+     Do đó, trường `address` truyền vào `ohdidi_hosting_create` và `ohdidi_hosting_update` **CHỈ ĐƯỢC PHÉP LƯU SỐ NHÀ + TÊN ĐƯỜNG / KHU QUY HOẠCH / THÔN / TỔ**.
+     - ✅ **ĐÚNG:** `"address": "Đường Hoa Phượng Tím, Khu quy hoạch Hồ Tuyền Lâm"` hoặc `"address": "16 Mimosa"`
+       $\rightarrow$ Khi lên web sẽ hiển thị chuẩn đẹp: `Đường Hoa Phượng Tím, Khu quy hoạch Hồ Tuyền Lâm, Cam Ly - Đà Lạt, Lâm Đồng`.
+     - ❌ **SAI (CẤM TUYỆT ĐỐI):** `"address": "Đường Hoa Phượng Tím, Khu quy hoạch Hồ Tuyền Lâm, Phường 4, TP. Đà Lạt, Tỉnh Lâm Đồng"`
+       $\rightarrow$ Sẽ gây lỗi lặp 2 lần tỉnh/phường trên web (`..., Phường 4, TP. Đà Lạt, Tỉnh Lâm Đồng, Cam Ly - Đà Lạt, Lâm Đồng`).
    - Nếu người dùng gửi link Google Maps (`maps.app.goo.gl/...`, `goo.gl/maps/...`, hoặc `google.com/maps/place/...`), AI dùng lệnh `curl -sIL <url>` ở phía Client để giải mã URL chuyển hướng và trích xuất tọa độ `@latitude,longitude` cùng tên đường/phường/tỉnh.
-   - Gọi `ohdidi_location_provinces` $\rightarrow$ lấy `province_code` (2 chữ số, VD: `"68"`), sau đó gọi `ohdidi_location_wards` $\rightarrow$ lấy `ward_code` (5 chữ số, VD: `"24745"`) và tọa độ chuẩn.
-   - Hiển thị rõ: **Địa chỉ đầy đủ + Mã Phường (`ward_code`) / Mã Tỉnh (`province_code`) + Tọa độ (`lat, lng`) + Link Google Maps kiểm chứng (`https://www.google.com/maps?q=lat,lng`)** để người dùng xác nhận trước khi gửi lên BE.
+   - Gọi `ohdidi_location_provinces` $\rightarrow$ lấy `province_code` (2 chữ số, VD: `"68"`), sau đó gọi `ohdidi_location_wards` $\rightarrow$ lấy `ward_code` (5 chữ số, VD: `"24787"`) và tọa độ chuẩn.
+   - Hiển thị rõ để người dùng xác nhận:
+     - **Số nhà & Đường (`address`):** `...`
+     - **Phường/Xã (`ward_code`) & Tỉnh/Thành (`province_code`):** `...`
+     - **Tọa độ (`lat, lng`) + Link Google Maps kiểm chứng (`https://www.google.com/maps?q=lat,lng`)**
 2. **Thông tin Thuế & Ngân hàng của Chủ nhà (Host):**
    - Gọi `ohdidi_bank_list` để map đúng `bank_id` (số nguyên) từ tên ngân hàng người dùng cung cấp.
    - Xác nhận lại: Tên đối tác, SĐT, Loại hình (`household`/`business`), Mã số thuế, Chính sách VAT (`tax_included`, `tax_rate`, `invoice_type`), Chu kỳ đối soát (`settlement_type`) và Số tài khoản ngân hàng.
@@ -64,13 +76,20 @@ Bắt buộc tóm tắt và yêu cầu người dùng **Xác nhận (Confirm)** 
      - `append: false` (Mặc định): Thay thế toàn bộ album cũ và lấy ảnh đầu tiên làm ảnh bìa (`image`).
      - `append: true`: Giữ nguyên album cũ, nối thêm ảnh mới vào cuối.
 
-### Nguyên tắc 5: Tự Động Biên Tập SEO & Phân Biệt Giới Hạn Cột `content`
-- **Chỗ nghỉ (`ohdidi_hosting_create` / `ohdidi_hosting_update`):**
-  - Cột `content` trong DB là `LONGTEXT`. **AI BẮT BUỘC tự biên tập** bài văn hoàn chỉnh **3 - 4 đoạn văn chuẩn SEO** giàu cảm xúc nghỉ dưỡng, sử dụng thẻ HTML (`<p>`, `<h3>`, `<ul>`, `<li>`, `<strong>`).
-  - **AI BẮT BUỘC tự sinh trọn bộ 3 trường SEO** (`seo_title`, `seo_description` $\le 160$ ký tự, `seo_keywords`) và gửi kèm trong payload tạo/cập nhật chỗ nghỉ (Backend không tự sinh thay).
-- **Hạng phòng & Nguyên căn (`ohdidi_room_save` / `ohdidi_whole_save`):**
-  - Cột `content` trong bảng `hosting_room` và `hosting_whole` chỉ là **`VARCHAR(255)`**.
-  - **CHỈ viết mô tả ngắn gọn $\le 250$ ký tự văn bản thuần** (tóm tắt diện tích, tầm nhìn, nội thất nổi bật), không truyền bài văn HTML dài vào đây.
+### Nguyên tắc 5: Biên Tập Bài Viết Chuẩn SEO Chuyên Sâu (~300 Dòng HTML) Dựa Trên Context & Dữ Liệu Đã Chọn
+- **Bài viết Mô tả Chỗ nghỉ (`content` của `ohdidi_hosting_create` / `ohdidi_hosting_update`):**
+  - Cột `content` trong bảng `hosting` là `LONGTEXT`.
+  - **BẮT BUỘC** tổng hợp toàn bộ dữ liệu thực tế từ **Context người dùng gửi** + **các Tiện ích (`amenities`), Phong cách (`vibes`), Cơ cấu phòng (`rooms`/`whole`), Vị trí & Nội quy mà người dùng đã chọn ở bước Multi-Select** để biên tập một bài viết chuẩn SEO dài và chi tiết (**khoảng 250 - 300 dòng mã HTML được trình bày mạch lạc**).
+  - **Cấu trúc HTML bắt buộc trong `content` (~300 dòng HTML):**
+    1. **Mở bài & Cảm hứng điểm đến (`<p>`, `<strong>`):** Khắc họa không gian, khí hậu, vị trí đắc địa (đường, khu vực, khoảng cách di chuyển) và cảm xúc nghỉ dưỡng đặc trưng từ các thẻ `vibes` đã chọn.
+    2. **Kiến trúc & Không gian tổng thể (`<h2>`, `<p>`, `<ul>`, `<li>`):** Phân tích phong cách thiết kế, diện tích (`area`), sức chứa đoàn (`qnt_guest`), số phòng ngủ (`qnt_room`), tầm nhìn (view rừng thông, hồ, biển, núi...).
+    3. **Chi tiết từng Hạng phòng & Cơ cấu giường (`<h2>`, `<h3>`, `<ul>`, `<li>`):** Mô tả chi tiết từng phòng ngủ / nguyên căn, loại giường (`King size`, `Queen size`, `Giường đôi`...), phòng tắm khép kín, ban công và tiện nghi riêng trong phòng để bài viết đạt độ sâu SEO tối đa.
+    4. **Hệ thống Tiện ích & Trải nghiệm Signature (`<h2>`, `<h3>`, `<ul>`, `<li>`):** Lồng ghép đầy đủ và sinh động toàn bộ các tiện ích (`amenities`) mà người dùng đã tick chọn (ví dụ: sân nướng BBQ ngoài trời, bếp nấu đầy đủ dụng cụ, hồ bơi, bồn tắm, karaoke, bãi đỗ xe ô tô, sân vườn, cafe...).
+    5. **Gợi ý Lịch trình & Đối tượng phù hợp (`<h2>`, `<p>`, `<ul>`, `<li>`):** Tư vấn trải nghiệm sáng - chiều - tối tại chỗ nghỉ cho gia đình, nhóm bạn, cặp đôi hoặc đoàn công ty.
+    6. **Quy định Lưu trú & Lời kết (`<h2>`, `<ul>`, `<li>`, `<p>`):** Tóm tắt giờ check-in/check-out, nội quy nấu nướng/tiệc/thú cưng (`rules`) và lời mời đặt phòng trên Ohdidi.
+  - **AI BẮT BUỘC tự sinh trọn bộ 3 trường SEO** (`seo_title`, `seo_description` $\le 160$ ký tự, `seo_keywords`) bám sát từ khóa địa phương + loại hình + tên chỗ nghỉ.
+- **Mô tả ngắn của từng Hạng phòng & Nguyên căn (`content` của `ohdidi_room_save` / `ohdidi_whole_save`):**
+  - Dựa trực tiếp vào cơ cấu giường, diện tích, tầm nhìn và tiện nghi mà người dùng đã chọn cho phòng đó để viết đoạn mô tả súc tích, giàu thông tin (Lưu ý kỹ thuật: cột `content` của bảng `hosting_room` và `hosting_whole` trong DB có giới hạn `VARCHAR(255)`, vì vậy phần mô tả chi tiết từng phòng phải được đưa vào bài viết 300 dòng của `hosting.content`, còn trường `content` trong `room_save`/`whole_save` tóm tắt gọn dưới 250 ký tự).
 
 ---
 
@@ -134,7 +153,7 @@ Khi gọi `ohdidi_room_save`, AI **chỉ truyền số nguyên `room_type_id`** 
     "quantity": 2,
     "maximum": 2,
     "area": 32,
-    "content": "Phòng Deluxe 32m2 có ban công riêng ngắm trọn đồi thông và bồn tắm nằm thư giãn.",
+    "content": "Phòng Deluxe 32m2 có ban công riêng ngắm trọn đồi thông, 1 giường King size, sofa bed và bồn tắm nằm thư giãn.",
     "beds": [
       {"bed_id": 7, "quantity": 1},
       {"bed_id": 6, "quantity": 1}
@@ -164,8 +183,8 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
 ## 🔄 3. Quy Trình Thực Thi Chuẩn Theo Từng Nghiệp Vụ
 
 ### Nghiệp vụ 1: Onboarding hoặc Cập nhật Chủ nhà (Host)
-1. **Kiểm tra tồn tại:** Gọi `ohdidi_host_find(keyword: "<SĐT hoặc Tên>")`.
-   - Nếu có kết quả gần đúng $\rightarrow$ dùng `ask_question` hỏi người dùng muốn dùng Host sẵn có hay tạo mới.
+1. **Phân tích Context & Kiểm tra tồn tại:** Đọc kỹ SĐT/Tên chủ nhà trong context người dùng gửi $\rightarrow$ Gọi `ohdidi_host_find(keyword: "<SĐT hoặc Tên>")`.
+   - Nếu có kết quả gần đúng $\rightarrow$ dùng `ask_question` gợi ý ngay Host đó ở vị trí đầu tiên `(Recommended)` để người dùng xác nhận dùng lại hay tạo mới.
 2. **Nếu tạo mới (`ohdidi_host_create`):**
    - Thu thập đủ: `name`, `phone` (bắt buộc), `email`, `address`, `host_type` (`household` hoặc `business`), `cooperation_status` (`partner` hoặc `partner_no_contract`), `settlement_type` (`per_booking`, `daily`, `weekly`, `monthly`), `tax_included` (`true`/`false`), `tax_rate` (mặc định `8.0`), `invoice_type` (`vat`, `sales`, `no_vat`, `none`).
    - Nếu có thông tin ngân hàng: gọi `ohdidi_bank_list(keyword: "...")` lấy `bank_id` (int), sau đó truyền `bank_id`, `bank_number`, `bank_holder_name`.
@@ -173,14 +192,15 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
    - Truyền `host_id` và các trường cần sửa đổi (lưu ý `alias_name` tối đa 20 ký tự).
 
 ### Nghiệp vụ 2: Tạo Mới Chỗ Nghỉ Trọn Gói (`ohdidi_hosting_create`)
-1. **Xác định Host & Chuẩn hóa Địa chỉ GPS:**
-   - Có `host_id` từ bước 1.
+1. **Đọc Context, Xác định Host & Chuẩn hóa Địa chỉ GPS:**
+   - Trích xuất toàn bộ thông tin đã có trong tin nhắn của người dùng.
    - Bóc tách link Google Maps (nếu có) + gọi `ohdidi_location_provinces` $\rightarrow$ `ohdidi_location_wards(province_code)` để lấy chính xác `province_code`, `ward_code`, `latitude`, `longitude`.
-2. **Phỏng vấn Trải nghiệm & Tiện ích qua `ask_question`:**
+   - **Tách riêng `address`:** Chỉ giữ lại **Số nhà + Tên đường / Khu quy hoạch** (tuyệt đối bỏ phần Phường/Xã, Quận/Huyện, Tỉnh/Thành phố ra khỏi chuỗi `address`).
+2. **Phỏng vấn Phần Còn Thiếu & Chọn Multi-Select Dựa Trên Context (`ask_question`):**
    - Gọi `ohdidi_hosting_amenities_list(type: "all")` trước.
-   - Hỏi người dùng (multi-select) về: Phong cách (`vibes`), Tiện ích nổi bật (`amenities`), Phân loại (`tag_type`), Giá tham khảo, Sức chứa (`qnt_room`, `qnt_guest`, `qnt_bed`, `qnt_bathroom`, `area`), Giờ nhận/trả phòng và Link video review (`url_review`).
-3. **Biên tập Bài viết 3-4 Đoạn văn HTML, SEO & Khởi tạo:**
-   - Soạn `content` gồm 3-4 đoạn văn chuẩn SEO có thẻ `<p>`, `<h3>`, `<ul>`, `<li>`, cùng `seo_title`, `seo_description`, `seo_keywords`.
+   - Dựa trên loại hình & vị trí trong context, đề xuất sẵn các `vibes` và `amenities` phù hợp nhất qua `ask_question` (`is_multi_select: true`) cùng các thông tin còn thiếu (phân loại `tag_type`, giá, sức chứa, quy định, link video review `url_review`).
+3. **Biên tập Bài viết Chuẩn SEO (~300 Dòng HTML) & Khởi tạo:**
+   - Kết hợp toàn bộ dữ liệu từ Context + các lựa chọn Multi-Select của người dùng để viết bài `content` chuẩn SEO chuyên sâu khoảng **250 - 300 dòng HTML** (`<h2>`, `<h3>`, `<p>`, `<ul>`, `<li>`, `<strong>`), cùng `seo_title`, `seo_description`, `seo_keywords`.
    - Ánh xạ toàn bộ `vibes` và `amenities` sang mảng ID số nguyên (`int[]`).
    - Gọi `ohdidi_hosting_create` với dữ liệu đã chuẩn hóa 100%.
 4. **Nạp Hình ảnh WebP Phía Client:**
@@ -195,7 +215,7 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
 1. **Tạo/Cập nhật Hạng phòng lẻ (`ohdidi_room_save`):**
    - Tạo mới: truyền `hosting_id` (không truyền `room_id`).
    - Cập nhật: truyền `room_id` (và `hosting_id`).
-   - Cấu hình bằng ID chuẩn: `title`, `room_type_id` (int), `price`, `price_origin`, `quantity`, `maximum`, `maximum_adult`, `maximum_child`, `area`, `breakfast_included`, `content` ($\le 250$ ký tự), `beds` (`[{"bed_id": int, "quantity": int}]`), `amenities` (`int[]`), `weekend_prices` (`{"friday": ..., "saturday": ..., "sunday": ...}`).
+   - Cấu hình bằng ID chuẩn: `title`, `room_type_id` (int), `price`, `price_origin`, `quantity`, `maximum`, `maximum_adult`, `maximum_child`, `area`, `breakfast_included`, `content` (tóm tắt đầy đủ điểm nhấn của phòng từ thông tin người dùng chọn, $\le 250$ ký tự), `beds` (`[{"bed_id": int, "quantity": int}]`), `amenities` (`int[]`), `weekend_prices` (`{"friday": ..., "saturday": ..., "sunday": ...}`).
 2. **Tạo/Cập nhật Nguyên căn (`ohdidi_whole_save`):**
    - Truyền `hosting_id`, `title`, `price`, `maximum`, `room_quantity`, `area`, `content` ($\le 250$ ký tự), `beds` (`[{"bed_id": int, "quantity": int}]`), `amenities` (`int[]`), `weekend_prices`, và mảng `rooms` (`[{"room_id": int, "quantity": int}]`).
 
@@ -209,6 +229,7 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
      "saturday_price": 1500000,
      "sunday_price": 1200000,
      "original_price": 1800000
+   }
    }
    ```
 2. **Đóng / Mở lịch bán phòng (`ohdidi_calendar_availability_lock`):**
@@ -233,8 +254,8 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
 | 8 | `ohdidi_hosting_amenities_list`| *(Không)* | Lấy ID số nguyên của `vibes`, `amenities`, `room_types`, `beds`. |
 | 9 | `ohdidi_hosting_find` | *(Không)* | Tìm theo `keyword` hoặc `host_id`. |
 | 10 | `ohdidi_hosting_detail` | `hosting_id` | Lấy Full JSON chỗ nghỉ (Host, Rules, Vibes, Amenities, Rooms, Wholes). |
-| 11 | `ohdidi_hosting_create` | `title`, `host_id` | Gửi `type_id`, `province_code`, `ward_code`, `vibes: int[]`, `amenities: int[]`, HTML `content`, SEO. |
-| 12 | `ohdidi_hosting_update` | `hosting_id` | Gửi ID chuẩn (`type_id`, `province_code`, `ward_code`, `vibes: int[]`, `amenities: int[]`). |
+| 11 | `ohdidi_hosting_create` | `title`, `host_id` | Gửi `address` (CHỈ số nhà + đường), `province_code`, `ward_code`, `vibes: int[]`, `amenities: int[]`, HTML `content` (~300 dòng), SEO. |
+| 12 | `ohdidi_hosting_update` | `hosting_id` | Gửi `address` (CHỈ số nhà + đường), `province_code`, `ward_code`, `vibes: int[]`, `amenities: int[]`. |
 | 13 | `ohdidi_hosting_delete` | `hosting_id` | Chặn xóa nếu đã có Booking; tự động dọn sạch cascade các bảng phụ. |
 | 14 | `ohdidi_hosting_upload_images` | `hosting_id`, `images` | Gửi mảng ảnh `.webp` / Base64 đã convert từ `process-images.php` ở Client. |
 | 15 | `ohdidi_hosting_upload_zip` | `hosting_id`, `zip_path` | Công cụ dự phòng khi file `.zip` đã nằm sẵn trên đĩa local của server. |
