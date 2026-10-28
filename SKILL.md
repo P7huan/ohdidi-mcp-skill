@@ -22,11 +22,15 @@ Sử dụng skill này bất cứ khi nào người dùng yêu cầu thao tác v
   1. Tự động gọi `ohdidi_host_find`, `ohdidi_hosting_find`, `ohdidi_location_provinces`, `ohdidi_location_wards`, và `ohdidi_hosting_amenities_list` dựa trên các từ khóa trích xuất được từ context của người dùng.
   2. Khi dùng `ask_question` để hỏi những thông tin **thực sự còn thiếu** hoặc cần chốt: **Đưa các phương án gợi ý sát nhất với context của chỗ nghỉ đó lên đầu** kèm nhãn `(Recommended)` (Ví dụ: nếu context là *"Villa rừng thông Hồ Tuyền Lâm Đà Lạt"*, tự động đề xuất ngay các Vibe *View rừng thông, View hồ, Yên tĩnh, Săn mây, BBQ* thay vì đưa ra danh sách ngẫu nhiên).
 
-### Nguyên tắc 2: Bắt buộc dùng Multi-Select & Gửi Mảng ID Số Nguyên (`int[]`) cho Tiện ích, Vibe, Phòng, Giường
-- Với các trường chọn nhiều hoặc danh mục cố định (**Tiện ích `amenities`**, **Phong cách `vibes`**, **Loại phòng `room_type_id`**, **Loại giường `bed_id`**):
-  1. Luôn gọi `ohdidi_hosting_amenities_list` trước để lấy danh sách tên kèm **ID số nguyên chuẩn** đang có trong Database (`vibes`, `amenities`, `room_types`, `beds`).
-  2. Lọc ra các lựa chọn phù hợp nhất với context người dùng gửi và bật công cụ `ask_question` với `is_multi_select: true` để người dùng tick chọn bổ sung/xác nhận nhanh.
-  3. Sau khi người dùng chọn xong, **AI tự ánh xạ tên sang ID số nguyên** và chỉ truyền mảng ID số nguyên (ví dụ: `"vibes": [3, 5, 11]`, `"amenities": [1, 2, 14, 25]`, `"room_type_id": 14`, `"beds": [{"bed_id": 7, "quantity": 1}]`) lên MCP Tool. **Tuyệt đối không gửi chuỗi chữ thô lên Backend.**
+### Nguyên tắc 2: Người Dùng Chọn Mới Lưu — Bắt Buộc Dùng Multi-Select Xác Nhận Vibe & Tiện Ích
+- ⚠️ **RÀO CHẮN CẤM TỰ Ý LƯU (NO AUTONOMOUS SAVING):**
+  - Tuyệt đối **KHÔNG ĐƯỢC TỰ Ý CHỦ ĐỘNG GHI DB** các trường Vibe và Tiện ích (`amenities`) chỉ dựa trên suy đoán cá nhân của AI.
+  - Kể cả khi AI đã bóc tách hoặc fallback được danh sách Vibe và Tiện ích từ context người dùng gửi: **AI VẪN BẮT BUỘC PHẢI HỎI NGƯỜI DÙNG ĐỂ CHỌN/XÁC NHẬN**.
+  - **Quy trình chuẩn:**
+    1. Gọi `ohdidi_hosting_amenities_list(type: "all")` để lấy danh sách tên kèm ID số nguyên chuẩn trong DB.
+    2. Lọc ra các mục sát nhất với context làm phương án đề xuất `(Recommended)`.
+    3. Dùng công cụ `ask_question` với `is_multi_select: true` trình bày rõ ràng để người dùng tick chọn các Vibe và Tiện ích mong muốn.
+    4. **Chỉ sau khi người dùng tick chọn hoặc ấn xác nhận**, AI mới ánh xạ tên sang mảng ID số nguyên (`"vibes": [3, 5]`, `"amenities": [1, 2, 14]`) và gọi MCP tool gửi lên Backend. Tuyệt đối không gửi chuỗi chữ thô và không lưu ngầm khi người dùng chưa duyệt.
 
 ### Nguyên tắc 3: Chuẩn Hóa Địa Chỉ (`address` CHỈ Lưu Số Nhà + Đường) & Chốt Chặn Xác Nhận
 Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người dùng **Xác nhận (Confirm)** trước khi thực thi đối với 3 nhóm dữ liệu nhạy cảm:
@@ -92,17 +96,22 @@ Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người d�
 - **Mô tả ngắn của từng Hạng phòng & Nguyên căn (`content` của `ohdidi_room_save` / `ohdidi_whole_save`):**
   - Dựa trực tiếp vào cơ cấu giường, diện tích, tầm nhìn và tiện nghi mà người dùng đã chọn cho phòng đó để viết đoạn mô tả súc tích, giàu thông tin (Lưu ý kỹ thuật: cột `content` của bảng `hosting_room` và `hosting_whole` trong DB có giới hạn `VARCHAR(255)`, vì vậy phần mô tả chi tiết từng phòng phải được đưa vào bài viết 300 dòng của `hosting.content`, còn trường `content` trong `room_save`/`whole_save` tóm tắt gọn dưới 250 ký tự).
 
-### Nguyên tắc 6: Bảng Tổng Kết Cơ Cấu Phòng & Chốt Chặn Khớp Số Lượng Tuyệt Đối (Room Breakdown Confirmation Gate)
+### Nguyên tắc 6: Bảng Tổng Kết Cơ Cấu Phòng, Chốt Chuẩn Tên Phòng (`title`) & Khớp Tuyệt Đối Số Lượng Trước Khi Lưu DB
 - **Tình huống kích hoạt:** Khi người dùng cung cấp thông tin chỗ nghỉ có nhiều phòng hoặc chia thành nhiều phân hạng (đơn, đôi, triple, gia đình, view vườn, ban công...).
 - **Quy tắc bắt buộc:**
-  1. **Tuyệt đối KHÔNG tự ý tính nhẩm và gọi tool `ohdidi_room_save` ngay.**
-  2. **BẮT BUỘC lập một Bảng Tổng Kết (Markdown Table)** trình bày rõ ràng:
-     | STT | Tên Hạng Phòng | Phân loại (`room_type_id`) | Số lượng phòng (`quantity`) | Sức chứa tối đa (`maximum`) | Giá niêm yết (`price`) | Cơ cấu Giường (`beds`) |
-     |:---:|:---|:---|:---:|:---:|:---:|:---|
-     | 1 | Phòng đơn 1 giường lớn (Ban công lớn) | Phòng đơn (`9`) | 4 | 2 khách | 500.000đ | 1x Giường King (`7`) |
-     | ... | ... | ... | ... | ... | ... | ... |
-     | **TỔNG** | **Cơ cấu toàn bộ Chỗ nghỉ** | | **30 phòng** | **50 khách** | | |
-  3. **Dừng lại hỏi xác nhận nhanh:** *"Tổng số lượng phòng đã khớp chính xác 30 phòng như thông tin bạn cung cấp chưa để mình tiến hành lưu vào hệ thống?"*. Sau khi người dùng xác nhận hoặc chỉnh sửa số lượng, AI mới tiến hành chạy vòng lặp tạo phòng.
+  1. **Tuyệt đối KHÔNG tự ý suy diễn tên phòng rồi âm thầm gọi tool `ohdidi_room_save` ngay.**
+  2. **BẮT BUỘC lập một Bảng Tổng Kết (Markdown Table)** đối chiếu rõ ràng:
+     | STT | Tên gốc trong mô tả của khách | Tên đề xuất hiển thị trên Web (SEO) | Loại phòng (`room_type_id`) | Số lượng (`quantity`) | Sức chứa (`maximum`) | Giá niêm yết (`price`) | Cơ cấu Giường (`beds`) |
+     |:---:|:---|:---|:---|:---:|:---:|:---:|:---|
+     | 1 | Phòng đơn 1G lớn 4P + Ban công lớn | Phòng Đơn Ban Công Lớn View Rừng Thông | Phòng đơn (`9`) | 4 | 2 khách | 500.000đ | 1x Giường King (`7`) |
+     | 2 | Phòng đôi 6P ban công lớn | Phòng Đôi Ban Công Lớn Panorama | Phòng đôi (`6`) | 6 | 4 khách | 700.000đ | 2x Giường Đôi (`4`) |
+     | ... | ... | ... | ... | ... | ... | ... | ... |
+     | **TỔNG** | **Toàn bộ Chỗ nghỉ** | | | **30 phòng** | **50 khách** | | |
+  3. **Chốt chặn phê duyệt từ người dùng (User Approval Gate):**
+     - Dừng lại hỏi người dùng xác nhận 2 điểm cốt lõi trước khi ghi DB:
+       *"1. Tên các hạng phòng đề xuất hiển thị trên web Ohdidi như trên đã đúng ý bạn chưa, bạn có muốn đổi tên phòng nào không?*
+       *2. Tổng cơ cấu **X phòng** đã khớp chính xác 100% với thực tế chỗ nghỉ chưa để mình tiến hành lưu vào hệ thống?"*
+     - **Chỉ khi người dùng xác nhận OK (hoặc điều chỉnh tên phòng/số lượng xong)**, AI mới tiến hành chạy vòng lặp gọi `ohdidi_room_save`. Tuyệt đối không tự biên tự diễn lưu trước.
 
 ### Nguyên tắc 7: Nghiêm Cấm Tự Ý Đọc Mã Nguồn (Code Inspection Ban) & Minh Bạch Cơ Chế Giá
 - 🚫 **TUYỆT ĐỐI CẤM TỰ Ý ĐỌC SOURCE CODE BACKEND (`apps/app/...`):**
