@@ -102,8 +102,9 @@ Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người d�
   - `5`: Khách sạn (`hotel`)
   - `6`: Resort (`resort`)
 - **`rental_type`:**
-  - `whole`: Cho thuê nguyên căn.
-  - `room`: Cho thuê theo từng hạng phòng lẻ.
+  - `whole`: Chỉ cho thuê nguyên căn.
+  - `room`: Chỉ cho thuê theo từng hạng phòng lẻ.
+  - `null`: Linh hoạt vừa cho thuê phòng lẻ vừa cho thuê nguyên căn.
 - **`tag_type` (Thẻ phân loại chiến lược):**
   - `strategy`: Chỗ nghỉ Chiến lược (ưu tiên đẩy top).
   - `potential`: Chỗ nghỉ Tiềm năng.
