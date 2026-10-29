@@ -385,6 +385,24 @@ Khi người dùng cung cấp link lịch chia sẻ từ phần mềm quản lý
      - Lọc bỏ các ngày trong quá khứ ($< \text{today}$).
   6. Lập bảng tổng kết số đêm cần khóa theo từng phòng và gọi `ohdidi_calendar_availability_lock`.
 
+#### 3. Đồng bộ từ Ảnh chụp màn hình Lịch (Screenshot / Timeline Matrix Image)
+- **Tình huống:** Người dùng gửi ảnh chụp màn hình bảng phân bổ phòng / timeline đặt phòng (ma trận trục dọc là Tên Căn/Villa/Phòng, trục ngang là Ngày Tháng).
+- **Thực thi bằng Multimodal Vision:**
+  1. **Bóc tách cấu trúc ma trận thị giác:**
+     - Trục dọc (Y-axis): Danh sách tên cơ sở lưu trú / hạng phòng (ví dụ: *BQ Manor, The Country House, Saca Townhouse, Moliia Villa, U Maison...*).
+     - Trục ngang (X-axis): Trục ngày tháng (Tháng 10, Tháng 11; ngày 1, 2, 3... 31).
+  2. ⚠️ **Chốt chặn quy ước màu sắc (BẮT BUỘC HỎI XÁC NHẬN NẾU CHƯA RÕ):**
+     - Các phần mềm PMS hoặc bảng tính tùy biến có thể quy ước khác nhau (ví dụ: Màu Xanh = Còn trống, Màu Trắng = Đã đặt; hoặc ngược lại Màu Xanh = Đã kín, Màu Trắng = Trống).
+     - AI phải quan sát kỹ tooltip, chú thích (legend) trên ảnh. Nếu có chú thích rõ ràng (ví dụ: *"Lịch trống hiện tại"*), nêu rõ suy luận cho người dùng. Nếu chưa chắc chắn 100%, **bắt buộc dùng `ask_question` xác nhận quy ước màu** trước khi khóa phòng.
+  3. **Áp dụng Quy tắc Đêm lưu trú (Night-Stay Rule) & Lọc ngày:**
+     - Chỉ quét và lấy các ngày $\ge \text{today}$.
+     - Bỏ qua các ngày đã qua trong quá khứ.
+     - Gom dải ngày bận thành mảng `dates: ["YYYY-MM-DD", ...]`.
+  4. **Lập Bảng Tổng Kết Đối Chiếu & Thực Thi:**
+     - Đối chiếu tên Căn/Phòng trong ảnh với dữ liệu trên Ohdidi (`ohdidi_hosting_find` hoặc `ohdidi_hosting_detail`).
+     - Hiển thị bảng tổng kết chi tiết từng căn kèm số đêm bận và dải ngày.
+     - Gọi `ohdidi_calendar_availability_lock` để khóa phòng chính xác.
+
 
 ---
 
