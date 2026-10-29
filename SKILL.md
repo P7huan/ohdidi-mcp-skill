@@ -1,9 +1,9 @@
 ---
 name: ohdidi-mcp
-description: Cẩm nang điều phối toàn diện 24 công cụ Ohdidi MCP (Host, Hosting, Room, Whole, Location GPS, WebP Image Optimizer, Calendar & Pricing, iCal OTA Sync). Bắt buộc kích hoạt khi tạo mới, cập nhật, tra cứu hoặc quản trị dữ liệu trên hệ thống Ohdidi qua MCP.
+description: Cẩm nang điều phối toàn diện 25 công cụ Ohdidi MCP (Host, Hosting, Room, Whole, Location GPS, WebP Image Optimizer, Calendar & Pricing, iCal OTA Sync). Bắt buộc kích hoạt khi tạo mới, cập nhật, tra cứu hoặc quản trị dữ liệu trên hệ thống Ohdidi qua MCP.
 ---
 
-# Ohdidi MCP — Quy Chuẩn Vận Hành & Chuẩn Hóa Dữ Liệu Phía AI (24 Tools)
+# Ohdidi MCP — Quy Chuẩn Vận Hành & Chuẩn Hóa Dữ Liệu Phía AI (25 Tools)
 
 Sử dụng skill này bất cứ khi nào người dùng yêu cầu thao tác với dữ liệu Ohdidi qua MCP: **Chủ nhà (Host), Chỗ nghỉ (Hosting), Hạng phòng (Room), Nguyên căn (Whole), Địa giới hành chính (Location/Google Maps), Hình ảnh (Google Drive/ZIP $\rightarrow$ WebP), Biểu giá cuối tuần, Khóa lịch & Đồng bộ iCal OTA.**
 
@@ -295,7 +295,19 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
    - Truyền `hosting_id`, `title`, `price`, `maximum`, `room_quantity`, `area`, `content` ($\le 250$ ký tự), `beds` (`[{"bed_id": int, "quantity": int}]`), `amenities` (`int[]`), `weekend_prices`, và mảng `rooms` (`[{"room_id": int, "quantity": int}]`).
 
 ### Nghiệp vụ 4: Quản trị Biểu giá Cuối tuần, Đóng/Mở Lịch & Xuất bản
-1. **Đặt biểu giá cuối tuần rời (`ohdidi_calendar_weekend_price`):**
+1. **Đặt đơn giá bán theo ngày hoặc dải ngày liên tục (`ohdidi_calendar_daily_price`):**
+   - Hỗ trợ điền giá theo ngày đơn lẻ hoặc quét liên tục cả mùa / cả năm (tối đa 730 ngày):
+   ```json
+   {
+     "type": "room",
+     "reference_id": 15556,
+     "date_from": "2027-01-01",
+     "date_to": "2027-05-31",
+     "price": 2035000,
+     "note": "Giá mùa thấp điểm T1-T5/2027"
+   }
+   ```
+2. **Đặt biểu giá cuối tuần rời (`ohdidi_calendar_weekend_price`):**
    ```json
    {
      "type": "room",
@@ -424,7 +436,7 @@ Khi người dùng cung cấp link lịch chia sẻ từ phần mềm quản lý
 
 ---
 
-## 📋 4. Bảng Tham Chiếu Nhanh 24 Công Cụ Ohdidi MCP
+## 📋 4. Bảng Tham Chiếu Nhanh 25 Công Cụ Ohdidi MCP
 
 | STT | Tên Tool | Tham số bắt buộc (`required`) | Dữ liệu chuẩn AI phải gửi lên |
 |:--:|:---|:---|:---|
@@ -447,11 +459,12 @@ Khi người dùng cung cấp link lịch chia sẻ từ phần mềm quản lý
 | 17 | `ohdidi_room_delete` | `room_id` | Chặn xóa nếu đã có `BookingRoomModel`; cascade xóa giường, tiện nghi, lịch. |
 | 18 | `ohdidi_whole_save` | `hosting_id` | Gửi `beds: [{"bed_id": int, "quantity": int}]`, `amenities: int[]`, `rooms: [{"room_id": int, "quantity": int}]`. |
 | 19 | `ohdidi_whole_delete` | `whole_id` | Chặn xóa nếu đã có `BookingModel`; cascade xóa liên kết phòng, giường, lịch. |
-| 20 | `ohdidi_calendar_weekend_price`| `type`, `reference_id` | `type`: `"room"` hoặc `"whole"`. Truyền `friday_price`, `saturday_price`, `sunday_price`. |
-| 21 | `ohdidi_calendar_availability_lock`| `type`, `reference_id`, `dates` | `action`: `"lock"` (chặn lịch) hoặc `"unlock"` (mở bán lại). |
-| 22 | `ohdidi_calendar_ical_sync` | `type`, `reference_id` | `type`: `"room"` hoặc `"whole"`. Cung cấp link Export Ohdidi (.ics) và lưu link Import từ Airbnb/Booking/Agoda. |
-| 23 | `ohdidi_status_toggle` | `type`, `id` | `type`: `"hosting"`, `"room"`, `"whole"`, `"host"`. Đảo hoặc gán `status` (`0`/`1`). |
-| 24 | `ohdidi_hosting_health_check` | `hosting_id` **hoặc** `scope` | CHỈ ĐỌC. Chấm điểm đạt chuẩn (ảnh WebP, địa chỉ, GPS, phòng/giá, SEO...). `scope`: `recent`/`active`/`draft` + `limit`, `only_issues`. |
+| 20 | `ohdidi_calendar_daily_price` | `type`, `reference_id`, `price` | Cập nhật giá theo ngày hoặc dải ngày (`date_from`, `date_to` hoặc `dates: []`). Hỗ trợ cả năm. |
+| 21 | `ohdidi_calendar_weekend_price`| `type`, `reference_id` | `type`: `"room"` hoặc `"whole"`. Truyền `friday_price`, `saturday_price`, `sunday_price`. |
+| 22 | `ohdidi_calendar_availability_lock`| `type`, `reference_id`, `dates` | `action`: `"lock"` (chặn lịch) hoặc `"unlock"` (mở bán lại). |
+| 23 | `ohdidi_calendar_ical_sync` | `type`, `reference_id` | `type`: `"room"` hoặc `"whole"`. Cung cấp link Export Ohdidi (.ics) và lưu link Import từ Airbnb/Booking/Agoda. |
+| 24 | `ohdidi_status_toggle` | `type`, `id` | `type`: `"hosting"`, `"room"`, `"whole"`, `"host"`. Đảo hoặc gán `status` (`0`/`1`). |
+| 25 | `ohdidi_hosting_health_check` | `hosting_id` **hoặc** `scope` | CHỈ ĐỌC. Chấm điểm đạt chuẩn (ảnh WebP, địa chỉ, GPS, phòng/giá, SEO...). `scope`: `recent`/`active`/`draft` + `limit`, `only_issues`. |
 
 ---
 
