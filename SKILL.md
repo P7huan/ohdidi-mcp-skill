@@ -1,9 +1,9 @@
 ---
 name: ohdidi-mcp
-description: Cẩm nang điều phối toàn diện 23 công cụ Ohdidi MCP (Host, Hosting, Room, Whole, Location GPS, WebP Image Optimizer, Calendar & Pricing, iCal OTA Sync). Bắt buộc kích hoạt khi tạo mới, cập nhật, tra cứu hoặc quản trị dữ liệu trên hệ thống Ohdidi qua MCP.
+description: Cẩm nang điều phối toàn diện 24 công cụ Ohdidi MCP (Host, Hosting, Room, Whole, Location GPS, WebP Image Optimizer, Calendar & Pricing, iCal OTA Sync). Bắt buộc kích hoạt khi tạo mới, cập nhật, tra cứu hoặc quản trị dữ liệu trên hệ thống Ohdidi qua MCP.
 ---
 
-# Ohdidi MCP — Quy Chuẩn Vận Hành & Chuẩn Hóa Dữ Liệu Phía AI (23 Tools)
+# Ohdidi MCP — Quy Chuẩn Vận Hành & Chuẩn Hóa Dữ Liệu Phía AI (24 Tools)
 
 Sử dụng skill này bất cứ khi nào người dùng yêu cầu thao tác với dữ liệu Ohdidi qua MCP: **Chủ nhà (Host), Chỗ nghỉ (Hosting), Hạng phòng (Room), Nguyên căn (Whole), Địa giới hành chính (Location/Google Maps), Hình ảnh (Google Drive/ZIP $\rightarrow$ WebP), Biểu giá cuối tuần, Khóa lịch & Đồng bộ iCal OTA.**
 
@@ -404,9 +404,16 @@ Khi người dùng cung cấp link lịch chia sẻ từ phần mềm quản lý
      - Gọi `ohdidi_calendar_availability_lock` để khóa phòng chính xác.
 
 
+### Nghiệp vụ 6: Kiểm Tra Chỗ Nghỉ Đã Đạt Chuẩn Chưa (`ohdidi_hosting_health_check`)
+
+1. Admin yêu cầu "kiểm tra chỗ nghỉ X" → gọi `ohdidi_hosting_find` lấy `hosting_id`, rồi `ohdidi_hosting_health_check(hosting_id)`. Muốn quét nhiều căn: `scope` = `recent` | `active` | `draft` (mặc định chỉ trả căn chưa đạt).
+2. Tool CHỈ ĐỌC, trả `score`, `level` (`ready` / `needs_fix` / `blocked`) và `checks[]` mỗi lỗi kèm `fix_tool`. Trình bày bảng lỗi cho admin, nhóm theo `fail` (chặn) trước, `warn` sau.
+3. **Đánh giá mềm bằng AI** dựa trên `ai_review` (chỉ khi kiểm tra 1 căn): `content` có thật sự ~300 dòng, đúng văn phong nghỉ dưỡng, bám thông tin chủ nhà đã gửi; SEO title/description/keywords có chuẩn; mô tả không sao chép giữa các căn. Nêu nhận xét riêng, tách khỏi điểm số của tool.
+4. KHÔNG tự sửa. Đề xuất cách sửa theo `fix_tool` và chỉ thực hiện sau khi admin đồng ý.
+
 ---
 
-## 📋 4. Bảng Tham Chiếu Nhanh 23 Công Cụ Ohdidi MCP
+## 📋 4. Bảng Tham Chiếu Nhanh 24 Công Cụ Ohdidi MCP
 
 | STT | Tên Tool | Tham số bắt buộc (`required`) | Dữ liệu chuẩn AI phải gửi lên |
 |:--:|:---|:---|:---|
@@ -433,6 +440,7 @@ Khi người dùng cung cấp link lịch chia sẻ từ phần mềm quản lý
 | 21 | `ohdidi_calendar_availability_lock`| `type`, `reference_id`, `dates` | `action`: `"lock"` (chặn lịch) hoặc `"unlock"` (mở bán lại). |
 | 22 | `ohdidi_calendar_ical_sync` | `type`, `reference_id` | `type`: `"room"` hoặc `"whole"`. Cung cấp link Export Ohdidi (.ics) và lưu link Import từ Airbnb/Booking/Agoda. |
 | 23 | `ohdidi_status_toggle` | `type`, `id` | `type`: `"hosting"`, `"room"`, `"whole"`, `"host"`. Đảo hoặc gán `status` (`0`/`1`). |
+| 24 | `ohdidi_hosting_health_check` | `hosting_id` **hoặc** `scope` | CHỈ ĐỌC. Chấm điểm đạt chuẩn (ảnh WebP, địa chỉ, GPS, phòng/giá, SEO...). `scope`: `recent`/`active`/`draft` + `limit`, `only_issues`. |
 
 ---
 
