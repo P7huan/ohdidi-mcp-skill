@@ -13,7 +13,11 @@ Sử dụng skill này bất cứ khi nào người dùng yêu cầu thao tác v
 
 ---
 
-## 🛡️ 1. Tám Nguyên Tắc Bất Di Bất Dịch (Core Guardrails)
+## 🛡️ 1. Chín Nguyên Tắc Bất Di Bất Dịch (Core Guardrails)
+
+### Nguyên tắc 9: Tự Động Chạy Health Check Sau Khi Tạo/Sửa Chỗ Nghỉ (Zero-Defect Gate)
+- Bất kỳ luồng tạo mới (`ohdidi_hosting_create`) hoặc cập nhật quy mô lớn nào, AI **bắt buộc phải tự động gọi** `ohdidi_hosting_health_check(hosting_id)` ở bước cuối cùng.
+- Tuyệt đối không được báo 'Đã hoàn thành' với Admin nếu chưa chạy Health Check và báo cáo trạng thái chuẩn hóa (Score, Blocked/Needs_fix/Ready).
 
 ### Nguyên tắc 1: Thấu Hiểu Toàn Bộ Context Trước Khi Phỏng Vấn & Gợi Ý Thông Minh (Context-First Interview)
 - **Đọc kỹ & bóc tách 100% dữ liệu đầu vào trước:** Trước khi đặt bất kỳ câu hỏi nào, AI **BẮT BUỘC** phải phân tích toàn bộ đoạn tin nhắn, ghi chú, bảng giá, hình ảnh, hoặc link Google Maps/Drive mà người dùng đã gửi để trích xuất tối đa các thông tin đã có (tên chỗ nghỉ, loại hình villa/homestay, số phòng, sức chứa, tiện ích đã nhắc tới, vị trí, giá bán...).
@@ -272,6 +276,10 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
      - `admin_url`: Link quản lý và duyệt Chỗ nghỉ trên hệ thống Admin Backend.
 4. **Nạp Hình ảnh WebP Phía Client:**
    - Chạy `process-images.php` ở phía Client để tải ảnh Drive/ZIP, convert sang WebP/Base64 và gửi mảng `mcp_images` vào `ohdidi_hosting_upload_images`.
+5. 🛡️ **BẮT BUỘC Health Check Ngay Sau Khi Tạo & Thiết Lập Xong (`ohdidi_hosting_health_check`):**
+   - **Quy tắc sắt:** Ngay sau khi hoàn tất các bước tạo hosting, upload ảnh, thiết lập phòng/nguyên căn, AI **bắt buộc tự động gọi ngay** `ohdidi_hosting_health_check(hosting_id: <id>)`.
+   - Báo cáo kết quả chấm điểm (Score/100, Level: `ready` / `needs_fix` / `blocked`) và danh sách lỗi (nếu có) kèm hướng khắc phục cho Admin.
+   - Nếu có lỗi nghiêm trọng (`level: "blocked"` hoặc có `fail`), AI phải chủ động khắc phục hoặc xin ý kiến Admin trước khi kết thúc ca làm việc.
 
 ### Nghiệp vụ 3: Thiết lập Hạng Phòng (`Room`), Nguyên Căn (`Whole`) & Liên Kết
 > ⚠️ **Quy tắc thứ tự bắt buộc:**
@@ -303,7 +311,9 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
    - Đóng phòng: `action: "lock"`, `dates: ["2026-11-15", "2026-11-16"]`, `quantity: 1`, `note: "Chủ nhà bảo trì"`.
    - Mở bán lại: `action: "unlock"`, `dates: ["2026-11-15", "2026-11-16"]`.
 3. **Kích hoạt Hiển thị / Ẩn nhanh (`ohdidi_status_toggle`):**
-   - Chỗ nghỉ mới tạo luôn có `status = 0` (Nháp). Sau khi kiểm tra qua `ohdidi_hosting_detail(hosting_id)` và người dùng xác nhận mở bán, gọi `ohdidi_status_toggle(type: "hosting", id: ..., status: 1)`.
+   - Chỗ nghỉ mới tạo luôn có `status = 0` (Nháp).
+   - **Điều kiện tiên quyết mở bán:** Chỉ cho phép mở bán khi `ohdidi_hosting_health_check` đạt trạng thái `ready` (hoặc sau khi đã xử lý hết các lỗi `fail`).
+   - Sau khi kiểm tra đạt chuẩn và người dùng xác nhận mở bán, gọi `ohdidi_status_toggle(type: "hosting", id: ..., status: 1)`.
 4. **Cấu hình & Đồng bộ Lịch iCal Hai Chiều (`ohdidi_calendar_ical_sync`):**
    - Hỗ trợ cả Hạng phòng lẻ (`room`) và Nguyên căn (`whole`).
    - Cung cấp link **Export URL** (`https://ohdidi.vn/ical/export/{token}.ics`) để chủ nhà đem sang gắn vào Airbnb/Booking/Agoda.
