@@ -82,7 +82,8 @@ Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người d�
        ]
      }
      ```
-  3. **Lưu ý tham số `append`:**
+  3. **Backend chỉ nhận WebP:** `ohdidi_hosting_upload_images` kiểm tra 12 byte đầu (`RIFF…WEBP`) và **từ chối** PNG/JPG kể cả đổi đuôi `.webp`. Nếu bị từ chối, convert lại bằng `process-images.php` rồi gửi lại. Ảnh lưu tại `/uploads/hosting/{slug}/` và xem được trong CKFinder (tab `hosting`).
+  4. **Lưu ý tham số `append`:**
      - `append: false` (Mặc định): Thay thế toàn bộ album cũ và lấy ảnh đầu tiên làm ảnh bìa (`image`).
      - `append: true`: Giữ nguyên album cũ, nối thêm ảnh mới vào cuối.
 
