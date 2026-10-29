@@ -366,16 +366,24 @@ Khi người dùng cung cấp link lịch chia sẻ từ phần mềm quản lý
   6. *(Nếu có biểu giá cuối tuần / giá ngày lễ từ PMS):* Kiểm tra các đêm Thứ Sáu / Thứ Bảy trong mảng `pricing` và cập nhật bằng `ohdidi_calendar_weekend_price` nếu người dùng yêu cầu.
 
 #### 2. Đồng bộ từ Google Sheets Lịch Đặt Phòng
-- **Tình huống:** Người dùng gửi link Google Sheets chia sẻ bảng quản lý đặt phòng (ví dụ: các ô tô màu vàng biểu thị ngày đã kín phòng).
-- **Thực thi:**
-  1. Dùng skill `/gsheets` hoặc xuất file CSV/TSV từ link công khai (`/export?format=csv`).
-  2. Bóc tách ma trận Tên phòng x Ngày tháng.
-  3. Nhận diện các ô đánh dấu bận (màu sắc, có tên khách, sđt, cọc tiền, hoặc tên kênh OTA Airbnb/Booking).
-  4. Áp dụng nghiêm ngặt **Quy tắc Đêm lưu trú (Night-Stay Rule)**:
+- **Tình huống:** Người dùng gửi link Google Sheets chia sẻ bảng quản lý đặt phòng (URL dạng `https://docs.google.com/spreadsheets/d/<SPREADSHEET_ID>/edit...`).
+- ⚠️ **RÀO CHẮN BẮT BUỘC:** **LUÔN DÙNG SKILL `/gsheets` ĐỂ ĐỌC GOOGLE SHEETS**. Tuyệt đối không cào HTML, không dùng curl xuất CSV/TSV lậu hay đoán cấu trúc sheet khi đã có công cụ chuẩn của plugin `gsheets`.
+- **Thực thi với `/gsheets`:**
+  1. Trích xuất `SPREADSHEET_ID` nằm giữa `/d/` và `/edit` trong URL.
+  2. Dùng lệnh CLI của skill gsheets để xem cấu trúc và các tab:
+     ```bash
+     gsheets inspect <SPREADSHEET_ID>
+     ```
+  3. Đọc dữ liệu vùng bảng tính theo sheet cần tra cứu:
+     ```bash
+     gsheets read <SPREADSHEET_ID> "'Tên Sheet'!A1:Z100"
+     ```
+  4. Bóc tách ma trận Tên phòng $\times$ Ngày tháng, nhận diện các ô đánh dấu bận (ô có tên khách, số điện thoại, tiền cọc, nguồn Airbnb/Booking hoặc ghi chú).
+  5. Áp dụng nghiêm ngặt **Quy tắc Đêm lưu trú (Night-Stay Rule)**:
      - Khách ở từ ngày A đến ngày B: Chỉ khóa các ngày từ A đến B - 1 ngày.
-     - Ngày trả phòng B bỏ trống cho khách mới đón nhận phòng từ 14h.
-     - Lọc bỏ các ngày trong quá khứ (< today).
-  5. Lập bảng tổng kết số đêm cần khóa và gọi `ohdidi_calendar_availability_lock`.
+     - Ngày trả phòng B bỏ trống cho khách mới đón nhận phòng từ 14:00.
+     - Lọc bỏ các ngày trong quá khứ ($< \text{today}$).
+  6. Lập bảng tổng kết số đêm cần khóa theo từng phòng và gọi `ohdidi_calendar_availability_lock`.
 
 
 ---
