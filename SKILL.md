@@ -13,7 +13,7 @@ Sử dụng skill này bất cứ khi nào người dùng yêu cầu thao tác v
 
 ---
 
-## 🛡️ 1. Bảy Nguyên Tắc Bất Di Bất Dịch (Core Guardrails)
+## 🛡️ 1. Tám Nguyên Tắc Bất Di Bất Dịch (Core Guardrails)
 
 ### Nguyên tắc 1: Thấu Hiểu Toàn Bộ Context Trước Khi Phỏng Vấn & Gợi Ý Thông Minh (Context-First Interview)
 - **Đọc kỹ & bóc tách 100% dữ liệu đầu vào trước:** Trước khi đặt bất kỳ câu hỏi nào, AI **BẮT BUỘC** phải phân tích toàn bộ đoạn tin nhắn, ghi chú, bảng giá, hình ảnh, hoặc link Google Maps/Drive mà người dùng đã gửi để trích xuất tối đa các thông tin đã có (tên chỗ nghỉ, loại hình villa/homestay, số phòng, sức chứa, tiện ích đã nhắc tới, vị trí, giá bán...).
@@ -132,6 +132,23 @@ Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người d�
       - Nếu `tax_included = 0`: Giá nhập vào là **giá Net**. Khi khách đặt phòng hoặc xuất hóa đơn, hệ thống sẽ **tự động cộng thêm 8% VAT** vào tổng hóa đơn.
     - **Phụ thu ngày lễ & Chính sách hoàn hủy:** Ghi rõ trong mục nội quy hoặc bài viết mô tả.
   - Khi hiển thị giá trên website khách xem (Frontend), hệ thống Ohdidi tự động tính toán dựa trên ngày khách chọn lưu trú và chính sách thuế phí của Host. AI cần chủ động giải thích rõ ràng công thức này nếu người dùng thắc mắc về con số hiển thị.
+
+### Nguyên tắc 8: Quy Tắc Đêm Lưu Trú (Night-Stay Rule) & Chuẩn Hóa Lịch Đóng/Mở Phòng
+- 🏨 **Quy Tắc Đêm Lưu Trú (Night-Stay Rule - Chuẩn Ngành Khách Sạn & OTA):**
+  - Trong ngành lưu trú và du lịch, khi khách đặt phòng từ ngày `start_date` đến ngày `end_date` (check-out):
+    - Khách nhận phòng từ **14:00 ngày `start_date`** và trả phòng trước **11:30 - 12:00 ngày `end_date`**.
+    - Do đó, **các đêm bận thực tế cần khóa phòng chỉ tính từ `start_date` đến `end_date - 1 ngày`**.
+    - Ngày `end_date` (ngày trả phòng) **TUYỆT ĐỐI KHÔNG ĐƯỢC KHÓA LỊCH**, vì từ 14:00 chiều ngày hôm đó phòng hoàn toàn có thể đón khách mới nhận phòng.
+    - *Ví dụ:* Một booking có thời gian ghi là `2026-10-29` đến `2026-10-31` (2 đêm). AI **chỉ được đóng lịch 2 ngày:** `2026-10-29` và `2026-10-30`. Nếu đóng cả ngày `2026-10-31` là **SAI NGHIỆP VỤ NGHIÊM TRỌNG**, làm mất cơ hội đón khách mới của chủ nhà.
+- ⏱️ **Rào Chắn Thời Gian & Quá Khứ:**
+  - Tuyệt đối **không khóa các ngày đã trôi qua trong quá khứ** (`date < today`).
+  - Chỉ lọc và đóng những đêm **từ ngày hôm nay trở đi** (`date >= today`).
+- 📊 **Quy Trình Khóa Lịch Bắt Buộc:**
+  1. Trích xuất danh sách đặt phòng hoặc ngày bận từ nguồn PMS/Sheets.
+  2. Áp dụng công thức Night-Stay: với mỗi khoảng `[start, end]`, sinh dải ngày `[start, end - 1 ngày]`.
+  3. Lọc bỏ các ngày $< \text{today}$, gom mảng ngày không trùng lặp (`dates: ["YYYY-MM-DD", ...]`).
+  4. Lập **Bảng Thống Kê Số Đêm Bận** (gồm Tên phòng, Số đêm cần đóng, dải ngày chi tiết) trình bày rõ ràng.
+  5. Gọi tool `ohdidi_calendar_availability_lock` truyền toàn bộ mảng `dates` một lần duy nhất cho mỗi phòng. Không gọi lắt nhắt từng ngày lẻ.
 
 ---
 
@@ -299,6 +316,67 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
        "sync_now": true
      }
      ```
+
+### Nghiệp vụ 5: Quét Nhanh & Đồng Bộ Lịch Đóng/Mở Phòng Từ Nguồn Ngoài (GoHost PMS & Google Sheets)
+
+Khi người dùng cung cấp link lịch chia sẻ từ phần mềm quản lý phòng bên ngoài (đặc biệt là GoHost PMS) hoặc bảng tính Google Sheets, AI thực hiện quy trình đồng bộ chuẩn tốc độ cao:
+
+#### 1. Đồng bộ siêu tốc từ GoHost PMS (`platform.gohost.vn`)
+- **Tình huống:** Người dùng gửi link dạng `https://platform.gohost.vn/pms/share/{tenant_id}/calendar/{calendar_id}`.
+- **RÀO CHẮN:** Tuyệt đối không cào thủ công bằng `curl` hay chạy lặp regex thô gây lãng phí tokens và mất thời gian.
+- **Thực thi:** Chạy trực tiếp script CLI tối ưu đi kèm của skill (tự động xử lý CSRF, Livewire session, bóc tách FullCalendar events và tính sẵn đêm bận theo Night-Stay Rule):
+  ```bash
+  python3 ~/.gemini/config/skills/ohdidi-mcp/scripts/sync-gohost.py \
+    --url="<LINK_GOHOST_CUA_NGUOI_DUNG>" \
+    --months=12
+  ```
+- **Xử lý kết quả trả về từ Script:**
+  1. JSON trả về có cấu trúc:
+     ```json
+     {
+       "status": "success",
+       "rooms": [
+         {
+           "id": "1b910712-...",
+           "name": "Togo",
+           "busy_nights": ["2026-10-31", "2026-11-01"],
+           "busy_nights_count": 2,
+           "pricing": {"2026-10-31": 1200000}
+         }
+       ]
+     }
+     ```
+  2. Gọi `ohdidi_hosting_detail(hosting_id)` để lấy danh sách các hạng phòng trên Ohdidi (`rooms` / `wholes`).
+  3. Ghép tên phòng từ GoHost với `room_id` trên Ohdidi (so khớp tên phòng không phân biệt hoa thường hoặc tiền tố/hậu tố).
+  4. Lập bảng đối chiếu hiển thị cho người dùng:
+     | STT | Tên phòng GoHost | Hạng phòng Ohdidi | Room ID | Số đêm bận (>= Hôm nay) | Chi tiết các đêm bận |
+     |:---:|:---|:---|:---:|:---:|:---|
+     | 1 | Togo | Phòng Togo (Đơn) | 15201 | 2 đêm | 2026-10-31, 2026-11-01 |
+     | 2 | Wassily | Phòng Wassily | 15202 | 4 đêm | 2026-11-05... |
+  5. Chạy vòng lặp gọi `ohdidi_calendar_availability_lock` cho từng phòng:
+     ```json
+     {
+       "type": "room",
+       "reference_id": 15201,
+       "action": "lock",
+       "dates": ["2026-10-31", "2026-11-01"],
+       "note": "Đồng bộ từ GoHost PMS"
+     }
+     ```
+  6. *(Nếu có biểu giá cuối tuần / giá ngày lễ từ PMS):* Kiểm tra các đêm Thứ Sáu / Thứ Bảy trong mảng `pricing` và cập nhật bằng `ohdidi_calendar_weekend_price` nếu người dùng yêu cầu.
+
+#### 2. Đồng bộ từ Google Sheets Lịch Đặt Phòng
+- **Tình huống:** Người dùng gửi link Google Sheets chia sẻ bảng quản lý đặt phòng (ví dụ: các ô tô màu vàng biểu thị ngày đã kín phòng).
+- **Thực thi:**
+  1. Dùng skill `/gsheets` hoặc xuất file CSV/TSV từ link công khai (`/export?format=csv`).
+  2. Bóc tách ma trận Tên phòng x Ngày tháng.
+  3. Nhận diện các ô đánh dấu bận (màu sắc, có tên khách, sđt, cọc tiền, hoặc tên kênh OTA Airbnb/Booking).
+  4. Áp dụng nghiêm ngặt **Quy tắc Đêm lưu trú (Night-Stay Rule)**:
+     - Khách ở từ ngày A đến ngày B: Chỉ khóa các ngày từ A đến B - 1 ngày.
+     - Ngày trả phòng B bỏ trống cho khách mới đón nhận phòng từ 14h.
+     - Lọc bỏ các ngày trong quá khứ (< today).
+  5. Lập bảng tổng kết số đêm cần khóa và gọi `ohdidi_calendar_availability_lock`.
+
 
 ---
 
