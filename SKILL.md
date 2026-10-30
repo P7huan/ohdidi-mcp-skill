@@ -123,7 +123,14 @@ Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người d�
        *2. Giá niêm yết và chính sách VAT (Đã gồm VAT / Chưa gồm VAT) cùng tổng cơ cấu **X phòng** đã khớp chính xác 100% với thực tế chỗ nghỉ chưa để mình tiến hành lưu vào hệ thống?"*
      - **Chỉ khi người dùng xác nhận OK (hoặc điều chỉnh tên phòng/số lượng/thuế xong)**, AI mới tiến hành chạy vòng lặp gọi `ohdidi_room_save`. Tuyệt đối không tự biên tự diễn lưu trước.
 
-### Nguyên tắc 7: Nghiêm Cấm Tự Ý Đọc Mã Nguồn (Code Inspection Ban) & Minh Bạch Cơ Chế Giá & VAT
+### Nguyên tắc 7: Nghiêm Cấm Tự Ý Đọc Mã Nguồn & Cơ Chế 2 Giá (Giá Host Nhận vs Giá Bán Sàn)
+- **Định nghĩa 2 mức giá chuẩn:**
+  1. `price_origin` (**Giá Gốc / Giá Host Thực Nhận**): Là số tiền thực tế chủ nhà nhận về cho mỗi đêm sau khi kết thúc lưu trú.
+  2. `price` (**Giá Bán Ngoài Sàn / Khách Trả**): Là đơn giá niêm yết ngoài website Ohdidi cho khách đặt phòng (bao gồm hoa hồng sàn).
+  3. **Hoa hồng Ohdidi** = `price - price_origin` (Tối thiểu $\ge 10\%$, tức $price \ge round(price\_origin 	imes 1.10)$).
+- **Cơ chế tính tự động của MCP:**
+  - Nếu người dùng cung cấp **Giá Host nhận** (`price_origin`), AI có thể bỏ trống `price` hoặc đặt `commission_rate: 10` để hệ thống tự động tính ra `price = round(price_origin * 1.10)`.
+  - Nếu người dùng cung cấp cả hai giá, hệ thống sẽ lưu chính xác cả hai giá vào cơ sở dữ liệu.
 - 🚫 **TUYỆT ĐỐI CẤM TỰ Ý ĐỌC SOURCE CODE BACKEND (`apps/app/...`):**
   - Khi đang thao tác nghiệp vụ qua MCP (tạo host, dựng chỗ nghỉ, tạo phòng, chỉnh giá cuối tuần, kiểm tra trạng thái...), AI **KHÔNG ĐƯỢC PHÉP** chạy các lệnh shell như `grep`, `cat`, `head`, `read_file` để soi mã nguồn PHP backend.
   - Người dùng là Host/Quản trị viên đang làm việc ở tầng nghiệp vụ; việc tự ý đọc code gây mất thời gian và tạo cảm giác thiếu chuyên nghiệp.
@@ -296,15 +303,17 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
 
 ### Nghiệp vụ 4: Quản trị Biểu giá Cuối tuần, Đóng/Mở Lịch & Xuất bản
 1. **Đặt đơn giá bán theo ngày hoặc dải ngày liên tục (`ohdidi_calendar_daily_price`):**
-   - Hỗ trợ điền giá theo ngày đơn lẻ hoặc quét liên tục cả mùa / cả năm (tối đa 730 ngày):
+   - Hỗ trợ điền giá theo ngày đơn lẻ hoặc quét liên tục cả mùa / cả năm (tối đa 730 ngày).
+   - Có thể truyền cả `price` (giá khách trả) và `price_origin` (giá Host nhận), HOẶC chỉ cần truyền `price_origin` + `commission_rate` (mặc định 10%):
    ```json
    {
      "type": "room",
      "reference_id": 15556,
      "date_from": "2027-01-01",
      "date_to": "2027-05-31",
+     "price_origin": 1850000,
      "price": 2035000,
-     "note": "Giá mùa thấp điểm T1-T5/2027"
+     "note": "Giá mùa thấp điểm T1-T5/2027 (Host nhận 1.850k, giá bán 2.035k)"
    }
    ```
 2. **Đặt biểu giá cuối tuần rời (`ohdidi_calendar_weekend_price`):**
