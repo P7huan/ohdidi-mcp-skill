@@ -123,14 +123,18 @@ Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người d�
        *2. Giá niêm yết và chính sách VAT (Đã gồm VAT / Chưa gồm VAT) cùng tổng cơ cấu **X phòng** đã khớp chính xác 100% với thực tế chỗ nghỉ chưa để mình tiến hành lưu vào hệ thống?"*
      - **Chỉ khi người dùng xác nhận OK (hoặc điều chỉnh tên phòng/số lượng/thuế xong)**, AI mới tiến hành chạy vòng lặp gọi `ohdidi_room_save`. Tuyệt đối không tự biên tự diễn lưu trước.
 
-### Nguyên tắc 7: Nghiêm Cấm Tự Ý Đọc Mã Nguồn & Cơ Chế 2 Giá (Giá Host Nhận vs Giá Bán Sàn)
-- **Định nghĩa 2 mức giá chuẩn:**
-  1. `price_origin` (**Giá Gốc / Giá Host Thực Nhận**): Là số tiền thực tế chủ nhà nhận về cho mỗi đêm sau khi kết thúc lưu trú.
-  2. `price` (**Giá Bán Ngoài Sàn / Khách Trả**): Là đơn giá niêm yết ngoài website Ohdidi cho khách đặt phòng (bao gồm hoa hồng sàn).
-  3. **Hoa hồng Ohdidi** = `price - price_origin` (Tối thiểu $\ge 10\%$, tức $price \ge round(price\_origin 	imes 1.10)$).
-- **Cơ chế tính tự động của MCP:**
-  - Nếu người dùng cung cấp **Giá Host nhận** (`price_origin`), AI có thể bỏ trống `price` hoặc đặt `commission_rate: 10` để hệ thống tự động tính ra `price = round(price_origin * 1.10)`.
-  - Nếu người dùng cung cấp cả hai giá, hệ thống sẽ lưu chính xác cả hai giá vào cơ sở dữ liệu.
+### Nguyên tắc 7: Nghiêm Cấm Tự Ý Đọc Mã Nguồn, Cơ Chế Mặc Định 10% Hoa Hồng & Bắt Buộc Hỏi Xác Nhận Giá
+- **Quy tắc vàng về Giá của Ohdidi:**
+  1. **Khi người dùng cung cấp giá:** AI **MẶC ĐỊNH ĐÓ LÀ GIÁ GỐC HOST NHẬN VỀ (`price_origin`)**.
+  2. **Giá bán ra ngoài sàn (`price`):** Tự động tính = **Giá gốc + 10% hoa hồng sàn Ohdidi**:
+     $$\text{price} = \text{round}(\text{price\_origin} \times 1.10)$$
+     *(Ví dụ: Người dùng báo giá phòng 1.000.000 ₫ $\rightarrow$ Giá Host nhận: 1.000.000 ₫, Giá bán ngoài sàn: 1.100.000 ₫, Hoa hồng Ohdidi: 100.000 ₫).*
+- ⚠️ **BẮT BUỘC HỎI RÕ NGƯỜI DÙNG XÁC NHẬN GIÁ TRƯỚC HOẶC NGAY SAU KHI LƯU:**
+  - AI phải trình bày bảng phân tích rõ ràng:
+    - **Giá thực nhận của Chủ nhà:** `{price_origin}` ₫
+    - **Hoa hồng sàn Ohdidi (10%):** `{price - price_origin}` ₫
+    - **Giá niêm yết hiển thị cho Khách đặt:** `{price}` ₫
+  - Đặt câu hỏi xác nhận trực tiếp: *"Mức giá bán ngoài sàn và giá thực nhận của chủ nhà như trên đã đúng với mong muốn của bạn chưa?"*
 - 🚫 **TUYỆT ĐỐI CẤM TỰ Ý ĐỌC SOURCE CODE BACKEND (`apps/app/...`):**
   - Khi đang thao tác nghiệp vụ qua MCP (tạo host, dựng chỗ nghỉ, tạo phòng, chỉnh giá cuối tuần, kiểm tra trạng thái...), AI **KHÔNG ĐƯỢC PHÉP** chạy các lệnh shell như `grep`, `cat`, `head`, `read_file` để soi mã nguồn PHP backend.
   - Người dùng là Host/Quản trị viên đang làm việc ở tầng nghiệp vụ; việc tự ý đọc code gây mất thời gian và tạo cảm giác thiếu chuyên nghiệp.
@@ -271,7 +275,9 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
    - Trích xuất toàn bộ thông tin đã có trong tin nhắn của người dùng.
    - Bóc tách link Google Maps (nếu có) + gọi `ohdidi_location_provinces` $\rightarrow$ `ohdidi_location_wards(province_code)` để lấy chính xác `province_code`, `ward_code`, `latitude`, `longitude`.
    - **Tách riêng `address`:** Chỉ giữ lại **Số nhà + Tên đường / Khu quy hoạch** (tuyệt đối bỏ phần Phường/Xã, Quận/Huyện, Tỉnh/Thành phố ra khỏi chuỗi `address`).
-2. **Phỏng vấn Phần Còn Thiếu & Chọn Multi-Select Dựa Trên Context (`ask_question`):**
+2. **Phỏng vấn Giá, Tiện Ích & Xác Nhận Cơ Chế 10% Hoa Hồng (`ask_question`):**
+   - Khi hỏi hoặc nhận thông tin giá từ người dùng, làm rõ ngay: Giá người dùng đưa vào là **giá chủ nhà thực nhận**. Hệ thống Ohdidi tự động cộng thêm **10% hoa hồng sàn** để thành giá bán cho khách ngoài website.
+   - Hỏi xác nhận rõ ràng: *"Giá bạn vừa đưa là [X] đ (Host nhận), Ohdidi sẽ niêm yết bán là [X + 10%] đ. Bạn có đồng ý với mức giá bán này không?"*
    - Gọi `ohdidi_hosting_amenities_list(type: "all")` trước.
    - Dựa trên loại hình & vị trí trong context, đề xuất sẵn các `vibes` và `amenities` phù hợp nhất qua `ask_question` (`is_multi_select: true`) cùng các thông tin còn thiếu (phân loại `tag_type`, giá, sức chứa, quy định, link video review `url_review`).
 3. **Biên tập Bài viết Chuẩn SEO (~300 Dòng HTML) & Khởi tạo:**
