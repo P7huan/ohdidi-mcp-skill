@@ -13,7 +13,7 @@ Sử dụng skill này bất cứ khi nào người dùng yêu cầu thao tác v
 
 ---
 
-## 🛡️ 1. Chín Nguyên Tắc Bất Di Bất Dịch (Core Guardrails)
+## 🛡️ 1. Mười Nguyên Tắc Bất Di Bất Dịch (Core Guardrails)
 
 ### Nguyên tắc 9: Tự Động Chạy Health Check Sau Khi Tạo/Sửa Chỗ Nghỉ (Zero-Defect Gate)
 - Bất kỳ luồng tạo mới (`ohdidi_hosting_create`) hoặc cập nhật quy mô lớn nào, AI **bắt buộc phải tự động gọi** `ohdidi_hosting_health_check(hosting_id)` ở bước cuối cùng.
@@ -166,6 +166,27 @@ Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người d�
   4. Lập **Bảng Thống Kê Số Đêm Bận** (gồm Tên phòng, Số đêm cần đóng, dải ngày chi tiết) trình bày rõ ràng.
   5. Gọi tool `ohdidi_calendar_availability_lock` truyền toàn bộ mảng `dates` một lần duy nhất cho mỗi phòng. Không gọi lắt nhắt từng ngày lẻ.
 
+### Nguyên tắc 10: Cơ Chế Dry-Run & Bắt Buộc Hỏi Xác Nhận Đối Soát Khi Đổi Giá, Đóng/Mở Phòng & Xóa Dữ Liệu (User Confirmation Protocol)
+- ⚠️ **RÀO CHẮN AN TOÀN TUYỆT ĐỐI (ZERO-UNAUTHORIZED-WRITE):**
+  Các thao tác điều chỉnh giá, đóng/mở phòng, đổi trạng thái và xóa dữ liệu có thể ảnh hưởng trực tiếp đến doanh thu và vận hành của Chủ nhà. Hệ thống đã tích hợp cơ chế Dry-run bắt buộc trên 8 công cụ:
+  1. `ohdidi_calendar_availability_lock` (Đóng/mở bán phòng theo lịch ngày)
+  2. `ohdidi_calendar_daily_price` (Cập nhật lịch giá ngày / mùa)
+  3. `ohdidi_calendar_weekend_price` (Cài đặt biểu giá cuối tuần)
+  4. `ohdidi_status_toggle` (Bật/tắt trạng thái hiển thị hoạt động)
+  5. `ohdidi_room_delete` (Xóa hạng phòng lẻ)
+  6. `ohdidi_whole_delete` (Xóa nguyên căn)
+  7. `ohdidi_hosting_delete` (Xóa chỗ nghỉ)
+  8. `ohdidi_host_delete` (Xóa / Rollback đối tác Host)
+- ⚙️ **Cơ Chế Hoạt Động (2 Pha Bắt Buộc):**
+  - **Pha 1 — Dry-Run Xem Trước (Mặc định `confirm: false`):**
+    - Khi AI gọi tool (không truyền `confirm` hoặc `confirm: false`), Tool sẽ **KHÔNG ghi vào Database**.
+    - Backend truy vấn hiện trạng thực tế từ DB, tính toán bảng đối soát (Giá cũ vs Giá mới, Trạng thái cũ vs Trạng thái mới, Ràng buộc booking, Các ngày ảnh hưởng).
+    - Trả về JSON chứa `dry_run: true`, `requires_confirmation: true` và markdown đối soát chi tiết.
+    - **Nhiệm vụ bắt buộc của AI:** Trình bày bảng đối soát rõ ràng và hỏi người dùng: *"Dữ liệu thay đổi trên đã chuẩn chưa? Bạn có đồng ý cập nhật vào hệ thống không?"*.
+  - **Pha 2 — Thực Thi Ghi DB (`confirm: true`):**
+    - **CHỈ KHI người dùng xác nhận ĐỒNG Ý**, AI mới được phép gọi lại tool đó với tham số `"confirm": true` (hoặc `"dry_run": false`) để ghi chính thức vào Database.
+    - Nếu người dùng yêu cầu chỉnh sửa hoặc hủy: AI dừng lại, dữ liệu Database vẫn được bảo toàn nguyên vẹn 100%.
+
 ---
 
 ## 📚 2. Từ Điển ID Số Nguyên Chuẩn Trong Database (AI Map Trực Tiếp)
@@ -308,6 +329,13 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
    - Truyền `hosting_id`, `title`, `price`, `maximum`, `room_quantity`, `area`, `content` ($\le 250$ ký tự), `beds` (`[{"bed_id": int, "quantity": int}]`), `amenities` (`int[]`), `weekend_prices`, và mảng `rooms` (`[{"room_id": int, "quantity": int}]`).
 
 ### Nghiệp vụ 4: Quản trị Biểu giá Cuối tuần, Đóng/Mở Lịch & Xuất bản
+
+> ⚠️ **LƯU Ý QUAN TRỌNG VỀ DRY-RUN & XÁC NHẬN (CONFIRMATION PROTOCOL):**
+> Toàn bộ các công cụ trong Nghiệp vụ 4 (`ohdidi_calendar_daily_price`, `ohdidi_calendar_weekend_price`, `ohdidi_calendar_availability_lock`, `ohdidi_status_toggle`) đều **MẶC ĐỊNH CHẠY DRY-RUN (`confirm: false`)**.
+> - **Lần gọi 1 (Dry-Run):** AI gọi tool như bình thường. Tool sẽ trả về bảng đối soát (dữ liệu cũ vs dữ liệu mới, chênh lệch giá, tổng số ngày, trạng thái).
+> - **Chốt chặn hỏi người dùng:** AI **BẮT BUỘC** hiển thị bảng đối soát này cho người dùng và hỏi: *"Dữ liệu thay đổi trên đã chuẩn chưa? Bạn có đồng ý cập nhật vào hệ thống không?"*.
+> - **Lần gọi 2 (Ghi DB):** CHỈ KHI người dùng xác nhận ĐỒNG Ý, AI mới gọi lại tool đó với tham số `"confirm": true` để ghi chính thức vào Database.
+
 1. **Đặt đơn giá bán theo ngày hoặc dải ngày liên tục (`ohdidi_calendar_daily_price`):**
    - Hỗ trợ điền giá theo ngày đơn lẻ hoặc quét liên tục cả mùa / cả năm (tối đa 730 ngày).
    - Có thể truyền cả `price` (giá khách trả) và `price_origin` (giá Host nhận), HOẶC chỉ cần truyền `price_origin` + `commission_rate` (mặc định 10%):
@@ -322,6 +350,8 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
      "note": "Giá mùa thấp điểm T1-T5/2027 (Host nhận 1.850k, giá bán 2.035k)"
    }
    ```
+   *(Sau khi nhận preview và người dùng xác nhận, gọi lại với `"confirm": true`)*
+
 2. **Đặt biểu giá cuối tuần rời (`ohdidi_calendar_weekend_price`):**
    ```json
    {
@@ -332,16 +362,20 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
      "sunday_price": 1200000,
      "original_price": 1800000
    }
-   }
    ```
-2. **Đóng / Mở lịch bán phòng (`ohdidi_calendar_availability_lock`):**
+   *(Sau khi nhận preview và người dùng xác nhận, gọi lại với `"confirm": true`)*
+
+3. **Đóng / Mở lịch bán phòng (`ohdidi_calendar_availability_lock`):**
    - Đóng phòng: `action: "lock"`, `dates: ["2026-11-15", "2026-11-16"]`, `quantity: 1`, `note: "Chủ nhà bảo trì"`.
    - Mở bán lại: `action: "unlock"`, `dates: ["2026-11-15", "2026-11-16"]`.
-3. **Kích hoạt Hiển thị / Ẩn nhanh (`ohdidi_status_toggle`):**
+   *(Sau khi nhận preview và người dùng xác nhận, gọi lại với `"confirm": true`)*
+
+4. **Kích hoạt Hiển thị / Ẩn nhanh (`ohdidi_status_toggle`):**
    - Chỗ nghỉ mới tạo luôn có `status = 0` (Nháp).
    - **Điều kiện tiên quyết mở bán:** Chỉ cho phép mở bán khi `ohdidi_hosting_health_check` đạt trạng thái `ready` (hoặc sau khi đã xử lý hết các lỗi `fail`).
-   - Sau khi kiểm tra đạt chuẩn và người dùng xác nhận mở bán, gọi `ohdidi_status_toggle(type: "hosting", id: ..., status: 1)`.
-4. **Cấu hình & Đồng bộ Lịch iCal Hai Chiều (`ohdidi_calendar_ical_sync`):**
+   - Sau khi kiểm tra đạt chuẩn và người dùng xác nhận mở bán: gọi trước ở chế độ Dry-run, hiển thị trạng thái cũ ➔ mới, người dùng duyệt thì gọi với `"confirm": true`.
+
+5. **Cấu hình & Đồng bộ Lịch iCal Hai Chiều (`ohdidi_calendar_ical_sync`):**
    - Hỗ trợ cả Hạng phòng lẻ (`room`) và Nguyên căn (`whole`).
    - Cung cấp link **Export URL** (`https://ohdidi.vn/ical/export/{token}.ics`) để chủ nhà đem sang gắn vào Airbnb/Booking/Agoda.
    - Nhận link **Import URL** từ các sàn OTA đem về Ohdidi và kích hoạt kéo lịch tự động (`sync_now: true`):
@@ -459,7 +493,7 @@ Khi người dùng cung cấp link lịch chia sẻ từ phần mềm quản lý
 | 2 | `ohdidi_host_find` | `keyword` | Luôn gọi trước khi tạo Host để tránh trùng SĐT/Email. |
 | 3 | `ohdidi_host_create` | `name`, `phone` | Truyền `bank_id` (int), cấu hình VAT, hóa đơn, đối soát. |
 | 4 | `ohdidi_host_update` | `host_id` | Cập nhật thông tin Host, thuế, đối soát và STK ngân hàng. |
-| 5 | `ohdidi_host_delete` | `host_id` | Chỉ xóa được khi Host chưa có Chỗ nghỉ nào phát sinh Booking. |
+| 5 | `ohdidi_host_delete` | `host_id` | **Mặc định Dry-run (`confirm: false`)**. Chỉ xóa được khi Host chưa có Chỗ nghỉ. Gửi `confirm: true` để xóa DB. |
 | 6 | `ohdidi_location_provinces` | *(Không)* | Truyền `keyword` tên tỉnh/thành để lấy `province_code` (2 chữ số, VD `"68"`). |
 | 7 | `ohdidi_location_wards` | `province_code` | Truyền `keyword` tên phường/xã để lấy `ward_code` (5 chữ số) và `latitude`, `longitude`. |
 | 8 | `ohdidi_hosting_amenities_list`| *(Không)* | Lấy ID số nguyên của `vibes`, `amenities`, `room_types`, `beds`. |
@@ -467,18 +501,18 @@ Khi người dùng cung cấp link lịch chia sẻ từ phần mềm quản lý
 | 10 | `ohdidi_hosting_detail` | `hosting_id` | Lấy Full JSON chỗ nghỉ (Host, Rules, Vibes, Amenities, Rooms, Wholes). |
 | 11 | `ohdidi_hosting_create` | `title`, `host_id` | Gửi `address` (CHỈ số nhà + đường), `province_code`, `ward_code`, `vibes: int[]`, `amenities: int[]`, HTML `content` (~300 dòng), SEO. |
 | 12 | `ohdidi_hosting_update` | `hosting_id` | Gửi `address` (CHỈ số nhà + đường), `province_code`, `ward_code`, `vibes: int[]`, `amenities: int[]`. |
-| 13 | `ohdidi_hosting_delete` | `hosting_id` | Chặn xóa nếu đã có Booking; tự động dọn sạch cascade các bảng phụ. |
+| 13 | `ohdidi_hosting_delete` | `hosting_id` | **Mặc định Dry-run (`confirm: false`)**. Chặn xóa nếu đã có Booking; gửi `confirm: true` để xóa DB. |
 | 14 | `ohdidi_hosting_upload_images` | `hosting_id`, `images` | Gửi mảng ảnh `.webp` / Base64 đã convert từ `process-images.php` ở Client. |
 | 15 | `ohdidi_hosting_upload_zip` | `hosting_id`, `zip_path` | Công cụ dự phòng khi file `.zip` đã nằm sẵn trên đĩa local của server. |
 | 16 | `ohdidi_room_save` | `title` | Gửi `room_type_id` (int), `beds: [{"bed_id": int, "quantity": int}]`, `amenities: int[]`. |
-| 17 | `ohdidi_room_delete` | `room_id` | Chặn xóa nếu đã có `BookingRoomModel`; cascade xóa giường, tiện nghi, lịch. |
+| 17 | `ohdidi_room_delete` | `room_id` | **Mặc định Dry-run (`confirm: false`)**. Chặn xóa nếu có `BookingRoomModel`; gửi `confirm: true` để xóa DB. |
 | 18 | `ohdidi_whole_save` | `hosting_id` | Gửi `beds: [{"bed_id": int, "quantity": int}]`, `amenities: int[]`, `rooms: [{"room_id": int, "quantity": int}]`. |
-| 19 | `ohdidi_whole_delete` | `whole_id` | Chặn xóa nếu đã có `BookingModel`; cascade xóa liên kết phòng, giường, lịch. |
-| 20 | `ohdidi_calendar_daily_price` | `type`, `reference_id`, `price` | Cập nhật giá theo ngày hoặc dải ngày (`date_from`, `date_to` hoặc `dates: []`). Hỗ trợ cả năm. |
-| 21 | `ohdidi_calendar_weekend_price`| `type`, `reference_id` | `type`: `"room"` hoặc `"whole"`. Truyền `friday_price`, `saturday_price`, `sunday_price`. |
-| 22 | `ohdidi_calendar_availability_lock`| `type`, `reference_id`, `dates` | `action`: `"lock"` (chặn lịch) hoặc `"unlock"` (mở bán lại). |
+| 19 | `ohdidi_whole_delete` | `whole_id` | **Mặc định Dry-run (`confirm: false`)**. Chặn xóa nếu có `BookingModel`; gửi `confirm: true` để xóa DB. |
+| 20 | `ohdidi_calendar_daily_price` | `type`, `reference_id`, `price` | **Mặc định Dry-run (`confirm: false`)**. Cập nhật giá ngày/mùa (`date_from`, `date_to` hoặc `dates: []`). Gửi `confirm: true` để ghi DB. |
+| 21 | `ohdidi_calendar_weekend_price`| `type`, `reference_id` | **Mặc định Dry-run (`confirm: false`)**. `type`: `"room"`/`"whole"`. Truyền `friday_price`, `saturday_price`, `sunday_price`. Gửi `confirm: true` để ghi DB. |
+| 22 | `ohdidi_calendar_availability_lock`| `type`, `reference_id`, `dates` | **Mặc định Dry-run (`confirm: false`)**. `action`: `"lock"` hoặc `"unlock"`. Gửi `confirm: true` để ghi DB. |
 | 23 | `ohdidi_calendar_ical_sync` | `type`, `reference_id` | `type`: `"room"` hoặc `"whole"`. Cung cấp link Export Ohdidi (.ics) và lưu link Import từ Airbnb/Booking/Agoda. |
-| 24 | `ohdidi_status_toggle` | `type`, `id` | `type`: `"hosting"`, `"room"`, `"whole"`, `"host"`. Đảo hoặc gán `status` (`0`/`1`). |
+| 24 | `ohdidi_status_toggle` | `type`, `id` | **Mặc định Dry-run (`confirm: false`)**. `type`: `"hosting"`, `"room"`, `"whole"`, `"host"`. Gửi `confirm: true` để ghi DB. |
 | 25 | `ohdidi_hosting_health_check` | `hosting_id` **hoặc** `scope` | CHỈ ĐỌC. Chấm điểm đạt chuẩn (ảnh WebP, địa chỉ, GPS, phòng/giá, SEO...). `scope`: `recent`/`active`/`draft` + `limit`, `only_issues`. |
 
 ---
