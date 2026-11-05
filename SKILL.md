@@ -26,15 +26,26 @@ Sử dụng skill này bất cứ khi nào người dùng yêu cầu thao tác v
   1. Tự động gọi `ohdidi_host_find`, `ohdidi_hosting_find`, `ohdidi_location_provinces`, `ohdidi_location_wards`, và `ohdidi_hosting_amenities_list` dựa trên các từ khóa trích xuất được từ context của người dùng.
   2. Khi dùng `ask_question` để hỏi những thông tin **thực sự còn thiếu** hoặc cần chốt: **Đưa các phương án gợi ý sát nhất với context của chỗ nghỉ đó lên đầu** kèm nhãn `(Recommended)` (Ví dụ: nếu context là *"Villa rừng thông Hồ Tuyền Lâm Đà Lạt"*, tự động đề xuất ngay các Vibe *View rừng thông, View hồ, Yên tĩnh, Săn mây, BBQ* thay vì đưa ra danh sách ngẫu nhiên).
 
-### Nguyên tắc 2: Người Dùng Chọn Mới Lưu — Bắt Buộc Dùng Multi-Select Xác Nhận Vibe & Tiện Ích
+### Nguyên tắc 2: Người Dùng Chọn Mới Lưu — Đóng Gói Combo Vibe & Chủ Động Nhóm Tiện Ích Có Sẵn (Preset Bundles)
 - ⚠️ **RÀO CHẮN CẤM TỰ Ý LƯU (NO AUTONOMOUS SAVING):**
   - Tuyệt đối **KHÔNG ĐƯỢC TỰ Ý CHỦ ĐỘNG GHI DB** các trường Vibe và Tiện ích (`amenities`) chỉ dựa trên suy đoán cá nhân của AI.
   - Kể cả khi AI đã bóc tách hoặc fallback được danh sách Vibe và Tiện ích từ context người dùng gửi: **AI VẪN BẮT BUỘC PHẢI HỎI NGƯỜI DÙNG ĐỂ CHỌN/XÁC NHẬN**.
-  - **Quy trình chuẩn:**
-    1. Gọi `ohdidi_hosting_amenities_list(type: "all")` để lấy danh sách tên kèm ID số nguyên chuẩn trong DB.
-    2. Lọc ra các mục sát nhất với context làm phương án đề xuất `(Recommended)`.
-    3. Dùng công cụ `ask_question` với `is_multi_select: true` trình bày rõ ràng để người dùng tick chọn các Vibe và Tiện ích mong muốn.
-    4. **Chỉ sau khi người dùng tick chọn hoặc ấn xác nhận**, AI mới ánh xạ tên sang mảng ID số nguyên (`"vibes": [3, 5]`, `"amenities": [1, 2, 14]`) và gọi MCP tool gửi lên Backend. Tuyệt đối không gửi chuỗi chữ thô và không lưu ngầm khi người dùng chưa duyệt.
+- 📦 **1. Khi Hỏi Vibe & Tiện Ích Chỗ Nghỉ (`Hosting`): Gộp Thành Các Gói Combo Đi Kèm:**
+  - Thay vì đưa ra danh sách 30 vibe và 70 tiện ích rời rạc gây mệt mỏi cho người dùng, AI **bắt buộc gộp các vibe và tiện ích thường đi kèm với nhau thành các Combo Preset** bám sát context:
+    1. `(Recommended) Combo 1: Đồi Núi Săn Mây / Chill & Chữa Lành`: Gồm View núi, Đồi thông, Cây xanh, Sân vườn, BBQ, Bàn ghế ban công/ngoài trời, Đồ nấu ăn, Trà/cafe.
+    2. `Combo 2: Villa Party / Nghỉ Dưỡng Hồ Bơi & Biển`: Gồm Hồ bơi, Karaoke, Bàn Bida, BBQ ngoài trời, Bãi đỗ xe ô tô, Nhóm bạn.
+    3. `Combo 3: Căn Hộ / Homestay Trung Tâm Tiện Nghi`: Gồm Gần trung tâm, Bếp nấu, Tủ lạnh, Máy giặt, Smart Tivi, Wifi, Bàn ủi/máy sấy.
+    4. `Combo 4: Lãng Mạn Cặp Đôi (Romantic & Healing)`: Gồm Cặp đôi, Lãng mạn, Bồn tắm nằm, Ban công, Máy chiếu, Trà/cafe.
+    5. `Combo 5: Cắm Trại & Hoang Sơ Gần Gũi Thiên Nhiên`: Gồm Camping, Ven hồ/rừng, BBQ ngoài trời, Bàn ghế cắm trại, Nước nóng.
+  - Dùng `ask_question` với `is_multi_select: true` đưa Combo phù hợp nhất lên đầu `(Recommended)`. Người dùng tick chọn 1 Combo là tự động bao gồm toàn bộ các ID Vibe và Tiện ích chuẩn tương ứng.
+- 🛋️ **2. Khi Tạo Hạng Phòng (`Room`) Hoặc Nguyên Căn (`Whole`): Chủ Động Nhóm Tiện Ích Thường Có Sẵn:**
+  - Tuyệt đối không để trống tiện ích phòng hoặc hỏi mơ hồ. AI **chủ động phân cụm tiện ích thường có sẵn** để người dùng tick chọn cực nhanh:
+    * **`[x] Tiện Nghi Phòng Ngủ Cơ Bản (Phòng nào cũng có sẵn)`** *(Mặc định luôn tích hợp)*: Wifi, Điều hoà, Nước nóng, Vòi sen, Khăn tắm, Máy sấy tóc, Dầu gội/sữa tắm, Bàn chải/kem đánh răng, Đồ vệ sinh cá nhân, Nước đóng chai.
+    * **`[ ] Cụm Bếp Nấu & Ăn Uống`**: Tủ lạnh, Bếp & dụng cụ nấu ăn, Ấm đun nước, Bàn ăn, Lò vi sóng.
+    * **`[ ] Cụm Ngoài Trời & BBQ`**: Bếp nướng BBQ than hoa, Bàn ghế ngoài trời, Sân vườn, Ban công.
+    * **`[ ] Cụm Giải Trí Cao Cấp (Villa / Party)`**: Hồ bơi riêng, Dàn Karaoke, Bàn Bida, Smart TV, Máy giặt, Chỗ đỗ ô tô.
+    * **`[ ] Cụm Thư Giãn Sang Trọng`**: Bồn tắm nằm ngắm view, Ghế massage, Máy chiếu phim, Trà/cà phê, Áo choàng tắm.
+  - Sau khi người dùng xác nhận các cụm tiện ích mong muốn, AI tự động hợp nhất các mảng ID số nguyên thành trường `"amenities": [2, 3, 4, 35, 50, ...]` gửi lên `ohdidi_room_save` / `ohdidi_whole_save`. Không gửi chuỗi chữ thô.
 
 ### Nguyên tắc 3: Chuẩn Hóa Địa Chỉ (`address` CHỈ Lưu Số Nhà + Đường) & Chốt Chặn Xác Nhận
 Bắt buộc tuân thủ quy tắc tách địa chỉ và yêu cầu người dùng **Xác nhận (Confirm)** trước khi thực thi đối với 3 nhóm dữ liệu nhạy cảm:
@@ -275,6 +286,28 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
 }
 ```
 
+### E. 5 Gói Combo Vibe + Tiện Ích Chỗ Nghỉ (Hosting Presets — AI Gợi Ý Nhanh)
+Khi tạo hoặc cập nhật Chỗ nghỉ (`Hosting`), AI dùng bảng này để map thẳng ra mảng `vibes: int[]` và `amenities: int[]`:
+
+| Gói Combo Preset | Vibe IDs (`vibes`) | Tiện Ích IDs (`amenities`) | Không gian phù hợp |
+|:---|:---|:---|:---|
+| **1. Đồi Núi Săn Mây / Chill Chữa Lành** | `[3, 10, 8, 9, 24, 27, 11]` *(View núi, Đồi thông, Cây xanh, Yên tĩnh, Sân vườn, Chill, Hoàng hôn)* | `[31, 30, 67, 40, 20, 24, 32]` *(Bếp BBQ, Bàn ngoài trời, Bàn ban công, Sân vườn, Đồ nấu ăn, Trà/cafe, Ấm đun)* | Đà Lạt, Sa Pa, Tam Đảo, Ba Vì, Măng Đen |
+| **2. Villa Party / Hồ Bơi & Biển** | `[17, 2, 4, 14, 19, 26]` *(Hồ bơi, Gần biển, View biển, Nhóm bạn, BBQ, Chỗ đỗ xe)* | `[10, 76, 72, 31, 18, 30]` *(Hồ bơi, Karaoke, Bida, Bếp BBQ, Bãi đỗ xe ô tô, Bàn ăn ngoài trời)* | Vũng Tàu, Hồ Tràm, Phan Thiết, Đà Nẵng |
+| **3. Căn Hộ / Homestay Trung Tâm** | `[1, 38, 35, 16, 13]` *(Gần trung tâm, Cozy, Hiện đại, Workation, Gia đình)* | `[2, 20, 33, 26, 1, 39, 55, 47, 48]` *(Wifi, Đồ nấu ăn, Máy giặt, Tủ lạnh, Tivi, Bàn ăn, Bàn ghế, Máy sấy, Bàn ủi)* | Căn hộ phố Hà Nội, Sài Gòn, phố cổ Hội An |
+| **4. Lãng Mạn Cặp Đôi (Romantic)** | `[12, 28, 39, 42]` *(Cặp đôi, Lãng mạn, Hàn Quốc, Vintage)* | `[5, 29, 67, 23, 75, 77, 24]` *(Bồn tắm nằm, Ban công, Bàn ghế ban công, Máy chiếu, Mini bar, Welcome drink, Trà/cafe)* | Bungalow, Suite, Phòng áp mái |
+| **5. Camping & Hoang Sơ Thiên Nhiên** | `[44, 42, 9, 8]` *(Camping, Ven hồ/rừng, Yên tĩnh, Cây xanh)* | `[31, 30, 35, 55, 73, 74]` *(Bếp BBQ, Ăn uống ngoài trời, Nước nóng, Bàn ghế cắm trại, Kayak, Xe đạp)* | Khu Glamping ven hồ, bãi cỏ hoang sơ |
+
+### F. 5 Cụm Tiện Ích Phòng & Nguyên Căn Thường Có Sẵn (Room & Whole Presets)
+Khi tạo Hạng phòng (`ohdidi_room_save`) hoặc Nguyên căn (`ohdidi_whole_save`), AI **BẮT BUỘC** tích hợp sẵn Gói Cơ Bản và cho người dùng tick chọn nhanh theo cụm:
+
+| Mã Cụm | Tên Cụm Tiện Ích | Mảng ID Số Nguyên (`amenity_ids`) | Ghi chú vận hành |
+|:---|:---|:---|:---|
+| **`room_essentials`** | **Tiện Nghi Phòng Ngủ Cơ Bản** | `[2, 3, 35, 4, 50, 47, 54, 52, 64, 21]` | **MẶC ĐỊNH LUÔN CÓ:** Wifi (2), Điều hoà (3), Nước nóng (35), Vòi sen (4), Khăn tắm (50), Máy sấy tóc (47), Dầu gội/sữa tắm (54), Bàn chải đánh răng (52), Vệ sinh cá nhân (64), Nước đóng chai (21). |
+| **`kitchen_essentials`** | **Cụm Bếp Nấu & Ăn Uống** | `[20, 26, 32, 39, 27, 78]` | Đồ nấu ăn cơ bản (20), Tủ lạnh (26), Ấm đun nước (32), Bàn ăn (39), Lò vi sóng (27), Máy rửa bát (78). |
+| **`outdoor_bbq_garden`** | **Cụm Ngoài Trời & BBQ** | `[31, 30, 40, 29, 67]` | Bếp nướng BBQ than hoa (31), Bàn ăn ngoài trời (30), Sân vườn (40), Ban công (29), Bàn ghế ban công (67). |
+| **`villa_entertainment`** | **Cụm Giải Trí Villa Cao Cấp** | `[10, 76, 72, 1, 33, 18]` | Hồ bơi (10), Dàn Karaoke (76), Bàn Bida (72), Smart Tivi (1), Máy giặt (33), Bãi đỗ xe ô tô (18). |
+| **`luxury_relaxation`** | **Cụm Thư Giãn Sang Trọng** | `[5, 80, 23, 24, 60, 68]` | Bồn tắm nằm (5), Ghế massage (80), Máy chiếu phim (23), Trà/cafe (24), Áo choàng tắm (60), Két sắt (68). |
+
 ---
 
 ## 🔄 3. Quy Trình Thực Thi Chuẩn Theo Từng Nghiệp Vụ
@@ -320,6 +353,15 @@ Khi truyền object `rules` vào `ohdidi_hosting_create` hoặc `ohdidi_hosting_
 > - Khi tạo Chỗ nghỉ mới, `ohdidi_hosting_create` chỉ lưu bản ghi `HostingModel` (cùng Rules, Vibes, Amenities, Location).
 > - Nếu chỗ nghỉ cho thuê Nguyên căn (`rental_type = "whole"`), AI tiếp tục gọi `ohdidi_whole_save` để khởi tạo chi tiết Nguyên căn.
 > - Nếu chỗ nghỉ vừa có các phòng ngủ con vừa bán Nguyên căn (cần liên kết qua bảng `hosting_whole_room`), **BẮT BUỘC gọi `ohdidi_room_save` tạo các phòng lẻ trước** để nhận về `room_id`, sau đó mới gọi `ohdidi_whole_save` truyền mảng `rooms: [{"room_id": ..., "quantity": ...}]`.
+
+> 🛋️ **QUY TRÌNH HỎI TIỆN ÍCH PHÒNG & NGUYÊN CĂN (ROOM & WHOLE PRESETS):**
+> Khi hỏi tiện ích cho từng phòng lẻ hoặc nguyên căn, AI **KHÔNG** đưa ra danh sách dài làm rối người dùng, mà **BẮT BUỘC** dùng `ask_question` (`is_multi_select: true`) theo 5 cụm tiện ích chuẩn tại Mục 2.F:
+> 1. `(Recommended) Tiện Nghi Phòng Ngủ Cơ Bản` *(Wifi, Điều hòa, Nước nóng, Vòi sen, Khăn tắm, Máy sấy, Dầu gội, Bàn chải, Nước uống)* $\rightarrow$ Mặc định luôn tick chọn sẵn!
+> 2. `Cụm Bếp Nấu & Ăn Uống` *(Tủ lạnh, Bếp, Dụng cụ nấu, Ấm đun, Bàn ăn, Lò vi sóng)* $\rightarrow$ Ưu tiên chọn cho Nguyên căn & Căn hộ!
+> 3. `Cụm Ngoài Trời & BBQ` *(Bếp BBQ than hoa, Bàn ăn ngoài trời, Sân vườn, Ban công)*.
+> 4. `Cụm Giải Trí Villa Cao Cấp` *(Hồ bơi riêng, Karaoke, Bida, Smart TV, Máy giặt, Đỗ ô tô)*.
+> 5. `Cụm Thư Giãn Sang Trọng` *(Bồn tắm nằm, Ghế massage, Máy chiếu, Trà/cafe, Áo choàng)*.
+> Sau khi người dùng tick chọn các cụm, AI gom mảng ID số nguyên `amenities: int[]` và gọi tool.
 
 1. **Tạo/Cập nhật Hạng phòng lẻ (`ohdidi_room_save`):**
    - Tạo mới: truyền `hosting_id` (không truyền `room_id`).
